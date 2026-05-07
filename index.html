@@ -1,0 +1,3156 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IA Além do Chat - Gabriel Peregrino</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Roboto', 'system-ui', 'sans-serif'],
+                    },
+                },
+            },
+        };
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <!-- Roboto variável: pesos 100–900 + itálico (extralight, light, regular, medium, bold, black, etc.) -->
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:ital,opsz,wght@0,8..144,100..900;1,8..144,100..900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        /* Vidro simples: só blur + translucidez (menos carga na GPU que liquid glass/cromático) */
+        :root {
+            --bg-void: #05080f;
+            --text-primary: rgba(255, 255, 255, 0.96);
+            --text-muted: rgba(255, 255, 255, 0.58);
+            --text-dim: rgba(255, 255, 255, 0.38);
+            --accent-blue: #0a84ff;
+            --accent-indigo: #6366f1;
+            --accent-violet: #a78bfa;
+            --accent-cyan: #22d3ee;
+            --lg-blur: 16px;
+            --lg-blur-strong: 20px;
+            --glass-fill: rgba(255, 255, 255, 0.08);
+            --glass-fill-hover: rgba(255, 255, 255, 0.12);
+            --glass-edge: rgba(255, 255, 255, 0.22);
+            --glass-highlight: rgba(255, 255, 255, 0.45);
+            --glass-bg: rgba(255, 255, 255, 0.06);
+            --glass-border: rgba(255, 255, 255, 0.14);
+            --radius-card: clamp(18px, 2vw, 28px);
+            --radius-lg: clamp(26px, 3vw, 42px);
+            --lg-shadow:
+                0 4px 24px rgba(0, 0, 0, 0.22),
+                0 24px 48px rgba(15, 23, 42, 0.35),
+                inset 0 1px 0 rgba(255, 255, 255, 0.12);
+            --lg-inner: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        /*
+         * Escala para telão / TV / Teams: aumenta todos os rem do Tailwind + legibilidade à distância.
+         * clamp(min, fluid, max): confortável em notebook e grande em projetor.
+         */
+        html {
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+            font-size: clamp(15px, 0.42vw + 13px, 27px);
+        }
+
+        body.tahoe-liquid {
+            background-color: var(--bg-void);
+            color: var(--text-primary);
+            font-family: 'Roboto', system-ui, sans-serif;
+            font-size: 100%;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+            margin: 0;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* Todo o deck usa apenas Roboto; blocos marcados como mono herdavam Courier — unifica tipografia */
+        .tahoe-liquid .font-mono,
+        .tahoe-liquid code,
+        .tahoe-liquid pre,
+        .tahoe-liquid kbd,
+        .tahoe-liquid samp {
+            font-family: 'Roboto', system-ui, sans-serif !important;
+            font-optical-sizing: auto;
+        }
+
+        /* Glow ambiente atrás do deck */
+        .mesh-bg {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            background:
+                radial-gradient(ellipse 100% 80% at 15% -20%, rgba(99, 102, 241, 0.55), transparent 55%),
+                radial-gradient(ellipse 90% 70% at 95% 10%, rgba(14, 165, 233, 0.35), transparent 50%),
+                radial-gradient(ellipse 70% 55% at 50% 110%, rgba(167, 139, 250, 0.25), transparent 50%),
+                radial-gradient(ellipse 50% 40% at 70% 45%, rgba(56, 189, 248, 0.12), transparent 45%),
+                var(--bg-void);
+        }
+
+        #particleCanvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            pointer-events: none;
+            opacity: 0.42;
+            mix-blend-mode: screen;
+            /* Evita canvas enorme em monitores 4K — limita área desenhada e custo de GPU */
+            max-width: 100vw;
+            max-height: 100vh;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #particleCanvas {
+                display: none !important;
+            }
+        }
+
+        /* Área dos slides — sem painel (sem preenchimento, borda ou vidro no contêiner; só o conteúdo) */
+        .slide-deck {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            background: transparent;
+            border: none;
+            border-radius: 0;
+            box-shadow: none;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            z-index: 10;
+        }
+
+        .slide {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            padding: clamp(1.5rem, 4.5vh, 4.5rem) clamp(1.25rem, 5.5vw, 7rem);
+            display: none;
+            flex-direction: column;
+            z-index: 1;
+        }
+        /* Slides inativos ocultos; exceções: saída “scroll” + capa↔bio */
+        .slide:not(.active):not(.slide--exit-next):not(.slide--exit-prev) {
+            display: none !important;
+        }
+        /* Durante saída animada (1↔2), o slide continua visível */
+        .slide.is-leaving,
+        .slide.is-leaving-bio {
+            display: flex !important;
+            pointer-events: none;
+            z-index: 25;
+        }
+        /* Transição “rolagem” na área (#deck): próximo slide sobe / entra de baixo */
+        .slide.slide--exit-next,
+        .slide.slide--exit-prev {
+            display: flex !important;
+            pointer-events: none;
+            z-index: 14;
+        }
+        .slide.slide--enter-next,
+        .slide.slide--enter-prev {
+            display: flex !important;
+            pointer-events: none;
+            z-index: 15;
+        }
+        .slide.slide--exit-next {
+            animation: slideDeckExitNext 0.52s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+        }
+        .slide.slide--enter-next {
+            animation: slideDeckEnterNext 0.52s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+        }
+        .slide.slide--exit-prev {
+            animation: slideDeckExitPrev 0.52s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+        }
+        .slide.slide--enter-prev {
+            animation: slideDeckEnterPrev 0.52s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+        }
+        @keyframes slideDeckExitNext {
+            from { transform: translateY(0); opacity: 1; }
+            to { transform: translateY(-108%); opacity: 0.88; }
+        }
+        @keyframes slideDeckEnterNext {
+            from { transform: translateY(105%); opacity: 0.35; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        @keyframes slideDeckExitPrev {
+            from { transform: translateY(0); opacity: 1; }
+            to { transform: translateY(108%); opacity: 0.88; }
+        }
+        @keyframes slideDeckEnterPrev {
+            from { transform: translateY(-105%); opacity: 0.35; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .slide.slide--exit-next,
+            .slide.slide--exit-prev,
+            .slide.slide--enter-next,
+            .slide.slide--enter-prev {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+            }
+        }
+        .slide.active {
+            display: flex;
+            z-index: 5;
+            opacity: 1;
+            transform: translate3d(0, 0, 0);
+        }
+        /* Não usar fadeIn em .slide.active — após transições, re-disparava opacity 0→1 (“piscada”). */
+        .slide#s1.active.is-entering-hero,
+        .slide#s2.active.is-entering-bio {
+            animation: none;
+        }
+
+        /* Transição impactante entre slide 1 (capa) e 2 (bio) */
+
+        .slide#s1.is-leaving .hero-stack {
+            animation: heroStackExit 0.62s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+        }
+        @keyframes heroStackExit {
+            0% {
+                opacity: 1;
+                transform: scale(1) translateY(0);
+                filter: blur(0);
+            }
+            40% {
+                opacity: 1;
+                transform: scale(1.02) translateY(0);
+                filter: blur(0);
+            }
+            100% {
+                opacity: 0;
+                transform: scale(1.12) translateY(-5vh);
+                filter: blur(16px);
+            }
+        }
+
+        .slide#s1.is-entering-hero .hero-stack > * {
+            opacity: 0;
+            animation: heroBitIn 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        .slide#s1.is-entering-hero .hero-stack > *:nth-child(1) { animation-delay: 0.08s; }
+        .slide#s1.is-entering-hero .hero-stack > *:nth-child(2) { animation-delay: 0.2s; }
+        .slide#s1.is-entering-hero .hero-stack > *:nth-child(3) { animation-delay: 0.32s; }
+        .slide#s1.is-entering-hero .hero-stack > *:nth-child(4) { animation-delay: 0.42s; }
+        .slide#s1.is-entering-hero .hero-stack > *:nth-child(5) { animation-delay: 0.52s; }
+        @keyframes heroBitIn {
+            from {
+                opacity: 0;
+                transform: translateY(28px) scale(0.96);
+                filter: blur(8px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+                filter: blur(0);
+            }
+        }
+
+        .slide#s2.is-entering-bio .title-accent {
+            opacity: 0;
+            animation: bioTitleIn 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.06s forwards;
+        }
+        .slide#s2.is-entering-bio .bio-card {
+            opacity: 0;
+            animation: bioCardIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.12s forwards;
+        }
+        .slide#s2.is-entering-bio .bio-list li {
+            opacity: 0;
+            animation: bioLineIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+        .slide#s2.is-entering-bio .bio-list li:nth-child(1) { animation-delay: 0.22s; }
+        .slide#s2.is-entering-bio .bio-list li:nth-child(2) { animation-delay: 0.3s; }
+        .slide#s2.is-entering-bio .bio-list li:nth-child(3) { animation-delay: 0.38s; }
+        .slide#s2.is-entering-bio .bio-list li:nth-child(4) { animation-delay: 0.46s; }
+        @keyframes bioTitleIn {
+            from {
+                opacity: 0;
+                transform: translateX(-36px);
+                letter-spacing: 0.35em;
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+                letter-spacing: 0.12em;
+            }
+        }
+        @keyframes bioCardIn {
+            from {
+                opacity: 0;
+                transform: translateY(24px) scale(0.98);
+                filter: blur(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+                filter: blur(0);
+            }
+        }
+        @keyframes bioLineIn {
+            from {
+                opacity: 0;
+                transform: translateX(-28px);
+                filter: blur(4px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+                filter: blur(0);
+            }
+        }
+
+        .slide#s2.is-leaving-bio .title-accent {
+            animation: bioTitleOut 0.48s cubic-bezier(0.4, 0, 1, 1) forwards;
+        }
+        .slide#s2.is-leaving-bio .bio-card {
+            animation: bioCardOut 0.52s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+        }
+        @keyframes bioTitleOut {
+            to {
+                opacity: 0;
+                transform: translateX(-24px);
+                filter: blur(8px);
+            }
+        }
+        @keyframes bioCardOut {
+            to {
+                opacity: 0;
+                transform: translateY(18px) scale(0.97);
+                filter: blur(12px);
+            }
+        }
+
+        .glass {
+            position: relative;
+            background: rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(var(--lg-blur));
+            -webkit-backdrop-filter: blur(var(--lg-blur));
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            border-radius: var(--radius-card);
+            padding: clamp(1.25rem, 2.8vw, 3rem) clamp(1.5rem, 3.2vw, 3.5rem);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+            color: var(--text-primary);
+        }
+
+        /* Slide 5 — logos assistentes (SVG inline, nítidos em escala) */
+        .slide#s5 .assist-icon {
+            width: clamp(5rem, 9vw, 8.5rem);
+            height: clamp(5rem, 9vw, 8.5rem);
+            margin: 0 auto 1rem;
+            display: block;
+        }
+        .slide#s5 .assist-icon svg {
+            width: 100%;
+            height: 100%;
+            display: block;
+            overflow: visible;
+            shape-rendering: geometricPrecision;
+        }
+        /* Simple Icons (CC0) — contraste no fundo escuro */
+        .slide#s5 .assist-icon--openai path {
+            fill: #f8fafc;
+        }
+        .slide#s5 .assist-icon--claude path {
+            fill: #d97757;
+        }
+        /* Slide s5 — três cards: ocupam a altura útil e centram no espaço sob o título */
+        .slide#s5 .s5-cloud-wrap {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+            width: 100%;
+        }
+        .slide#s5 .s5-cloud-grid {
+            flex: 1;
+            min-height: 0;
+            align-content: center;
+            align-items: stretch;
+        }
+        .slide#s5 .s5-cloud-grid > .glass {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            min-height: 0;
+        }
+
+        /* Slide s12 — assembly: área com altura limitada; fonte ajustada por fitS12AssemblyFont() */
+        .slide#s12 {
+            flex: 1;
+            min-height: 0;
+        }
+        .slide#s12 .s12-grid {
+            flex: 1;
+            min-height: 0;
+        }
+        .slide#s12 .s12-code-card {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+        }
+        .slide#s12 .s12-code-scroll {
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+        }
+        .slide#s12 #s12AssemblyPre {
+            box-sizing: border-box;
+            height: 100%;
+            width: 100%;
+            margin: 0;
+            white-space: pre;
+            overflow: hidden;
+            line-height: 1.28;
+            tab-size: 4;
+            font-size: 0.875rem;
+        }
+        .slide#s12 .s12-flow-wrap {
+            flex: 1;
+            min-height: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: clamp(0.35rem, 1.2vh, 1rem) 0;
+            overflow: visible;
+        }
+        .slide#s12 .s12-flow-svg {
+            width: 100%;
+            max-width: min(100%, 22rem);
+            height: auto;
+            max-height: min(60vh, 30rem);
+            overflow: visible;
+        }
+
+        /* Slide s13 — demo IA agêntica (simulador estatístico) */
+        .slide#s13 {
+            flex: 1;
+            min-height: 0;
+        }
+        .slide#s13 .s13-grid {
+            flex: 1;
+            min-height: 0;
+        }
+        .slide#s13 .stat-agent-step {
+            opacity: 0.42;
+            transform: translateX(-6px);
+            transition:
+                opacity 0.38s ease,
+                transform 0.38s ease,
+                border-color 0.38s ease,
+                box-shadow 0.38s ease,
+                background-color 0.38s ease;
+            border-left: 3px solid transparent;
+        }
+        .slide#s13 .stat-agent-step.stat-agent-on {
+            opacity: 1;
+            transform: translateX(0);
+            border-left-color: #22d3ee;
+            background: rgba(15, 23, 42, 0.72);
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+        }
+        .slide#s13 #statAgentScroll {
+            scroll-behavior: smooth;
+        }
+        .slide#s13 .stat-agent-block {
+            scroll-margin-top: 0.5rem;
+            scroll-margin-bottom: 0.35rem;
+        }
+        .slide#s13 .stat-agent-viz {
+            font-family: ui-monospace, 'Cascadia Code', monospace;
+            font-size: 0.7rem;
+            line-height: 1.45;
+        }
+        .slide#s13 .s13-viz-tag {
+            display: inline-block;
+            margin: 0.1rem 0.12rem;
+            padding: 0.12rem 0.35rem;
+            border-radius: 0.25rem;
+            background: rgba(34, 211, 238, 0.12);
+            border: 1px solid rgba(34, 211, 238, 0.35);
+            color: #e2e8f0;
+        }
+        .slide#s13 .s13-viz-outlier {
+            background: rgba(251, 191, 36, 0.15);
+            border-color: rgba(251, 191, 36, 0.45);
+            color: #fde68a;
+        }
+        .slide#s13 .s13-hist-bar {
+            transition: height 0.45s ease;
+        }
+
+        /* Slide s7b — parâmetros + exemplo de rede neural (SVG animado) */
+        .slide#s7b {
+            flex: 1;
+            min-height: 0;
+        }
+        .slide#s7b .s7b-lede {
+            font-size: clamp(1.1rem, 2.65vw, 1.85rem);
+            line-height: 1.45;
+            max-width: min(56rem, 96vw);
+        }
+        .slide#s7b .s7b-body-list {
+            font-size: clamp(1.05rem, 2.35vw, 1.65rem);
+            line-height: 1.45;
+        }
+        .slide#s7b .s7b-body-list > li {
+            gap: clamp(0.65rem, 1.5vw, 1rem);
+        }
+        .slide#s7b .s7b-body-list .s7b-bullet-mark {
+            font-size: clamp(1.2rem, 2.5vw, 2rem);
+            margin-top: 0.28em;
+        }
+        .slide#s7b .s7b-caption {
+            font-size: clamp(0.98rem, 2vw, 1.4rem);
+            line-height: 1.42;
+            max-width: min(40rem, 94vw);
+        }
+        .slide#s7b .s7b-shell {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+            width: 100%;
+        }
+        .slide#s7b .s7b-nn-wrap {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 0;
+            flex: 1;
+        }
+        .slide#s7b .s7b-svg {
+            width: min(100%, 40rem);
+            height: auto;
+            max-height: min(58vh, 28rem);
+            overflow: visible;
+        }
+        .slide#s7b .s7b-nn-edges > line {
+            fill: none;
+            stroke: url(#s7b-nn-grad);
+            stroke-linecap: round;
+            stroke-width: 1.35;
+            opacity: 0.12;
+            animation: s7b-path-fade 2.1s ease-in-out infinite;
+            animation-delay: calc(var(--e, 0) * -100ms);
+        }
+        @keyframes s7b-path-fade {
+            0%,
+            100% {
+                opacity: 0.1;
+                stroke-width: 1.15;
+            }
+            50% {
+                opacity: 1;
+                stroke-width: 2.1;
+            }
+        }
+        .slide#s7b .s7b-neuron circle {
+            animation: s7b-neuron-pulse 1.85s ease-in-out infinite;
+        }
+        .slide#s7b .s7b-neuron:nth-child(1) circle {
+            animation-delay: 0s;
+        }
+        .slide#s7b .s7b-neuron:nth-child(2) circle {
+            animation-delay: -0.35s;
+        }
+        .slide#s7b .s7b-neuron:nth-child(3) circle {
+            animation-delay: -0.7s;
+        }
+        .slide#s7b .s7b-neuron:nth-child(4) circle {
+            animation-delay: -1.05s;
+        }
+        .slide#s7b .s7b-neuron:nth-child(5) circle {
+            animation-delay: -1.4s;
+        }
+        .slide#s7b .s7b-neuron:nth-child(6) circle {
+            animation-delay: -1.75s;
+        }
+        .slide#s7b .s7b-neuron:nth-child(7) circle {
+            animation-delay: -2.1s;
+        }
+        .slide#s7b .s7b-neuron:nth-child(8) circle {
+            animation-delay: -2.45s;
+        }
+        .slide#s7b .s7b-neuron:nth-child(9) circle {
+            animation-delay: -2.8s;
+        }
+        @keyframes s7b-neuron-pulse {
+            0%,
+            100% {
+                filter: drop-shadow(0 0 0 rgba(99, 102, 241, 0));
+            }
+            50% {
+                filter: drop-shadow(0 0 6px rgba(99, 102, 241, 0.35));
+            }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .slide#s7b .s7b-nn-edges > line {
+                animation: none !important;
+                opacity: 0.55;
+                stroke-width: 1.45;
+            }
+            .slide#s7b .s7b-neuron circle {
+                animation: none !important;
+            }
+        }
+
+        /* Slide s7 — escala de modelos */
+        .slide#s7 {
+            flex: 1;
+            min-height: 0;
+        }
+        .slide#s7 .s7-shell {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+            width: 100%;
+        }
+        .slide#s7 .s7-body {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+            justify-content: center;
+        }
+        .slide#s7 .s7-intro {
+            max-width: min(60rem, 100%);
+            font-size: clamp(1rem, 1.8vw, 1.2rem);
+            line-height: 1.5;
+            color: #cbd5e1;
+        }
+        .slide#s7 .s7-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: clamp(1rem, 2vw, 1.5rem);
+            flex: 0 0 auto;
+            min-height: auto;
+            align-items: stretch;
+            margin-top: clamp(1.25rem, 2.5vh, 2rem);
+            align-content: center;
+        }
+        .slide#s7 .s7-card {
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            min-height: clamp(24rem, 34vh, 28rem);
+            padding: clamp(1.2rem, 2vw, 1.6rem);
+            border-radius: 1.6rem;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            background:
+                radial-gradient(circle at top right, rgba(255,255,255,0.1), transparent 38%),
+                linear-gradient(180deg, rgba(15, 23, 42, 0.78), rgba(2, 6, 23, 0.94));
+            box-shadow: 0 22px 45px rgba(2, 6, 23, 0.28);
+        }
+        .slide#s7 .s7-card::before {
+            content: "";
+            position: absolute;
+            inset: 0 auto 0 0;
+            width: 6px;
+            border-radius: 999px;
+            background: var(--s7-accent, #22d3ee);
+            box-shadow: 0 0 22px color-mix(in srgb, var(--s7-accent, #22d3ee) 45%, transparent);
+        }
+        .slide#s7 .s7-card--small { --s7-accent: #22d3ee; }
+        .slide#s7 .s7-card--mid { --s7-accent: #818cf8; }
+        .slide#s7 .s7-card--large { --s7-accent: #f59e0b; }
+        .slide#s7 .s7-card-top {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 1rem;
+        }
+        .slide#s7 .s7-scale {
+            margin-top: 0.65rem;
+            font-size: clamp(1.65rem, 3vw, 2.2rem);
+            font-weight: 900;
+            line-height: 1.05;
+            letter-spacing: -0.04em;
+            color: #f8fafc;
+        }
+        .slide#s7 .s7-models {
+            margin-top: 0.55rem;
+            font-size: clamp(0.9rem, 1.4vw, 1rem);
+            font-style: italic;
+            color: #94a3b8;
+        }
+        .slide#s7 .s7-copy {
+            margin-top: 0.9rem;
+            font-size: clamp(0.92rem, 1.45vw, 1rem);
+            line-height: 1.46;
+            color: #dbe4f0;
+        }
+        .slide#s7 .s7-use {
+            margin-top: auto;
+            padding-top: 0.95rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .slide#s7 .s7-use-label {
+            display: block;
+            font-size: 0.72rem;
+            font-weight: 800;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: color-mix(in srgb, var(--s7-accent, #22d3ee) 75%, white);
+        }
+        .slide#s7 .s7-use-text {
+            margin-top: 0.55rem;
+            font-size: clamp(0.95rem, 1.5vw, 1.05rem);
+            line-height: 1.5;
+            color: #e2e8f0;
+        }
+        @media (max-width: 1100px) {
+            .slide#s7 .s7-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Slide s5b — tokens */
+        .slide#s5b {
+            flex: 1;
+            min-height: 0;
+        }
+        .slide#s5b .s5b-shell {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+            justify-content: flex-start;
+        }
+        .slide#s5b .s5b-lede {
+            max-width: min(60rem, 100%);
+            font-size: clamp(1.18rem, 2.15vw, 1.55rem);
+            line-height: 1.45;
+            color: #dbe4f0;
+        }
+        .slide#s5b .s5b-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(18rem, 24rem));
+            gap: clamp(1rem, 2vw, 1.5rem);
+            align-content: center;
+            align-items: start;
+            margin-top: clamp(1.5rem, 3vh, 2.4rem);
+            justify-content: center;
+            width: fit-content;
+            max-width: 100%;
+            margin-inline: auto;
+            flex: 0 0 auto;
+        }
+        .slide#s5b .s5b-grid-wrap {
+            display: flex;
+            justify-content: center;
+            width: 100%;
+        }
+        .slide#s5b .s5b-card {
+            width: 100%;
+            min-height: clamp(14.5rem, 18vh, 15.5rem);
+            height: clamp(14.5rem, 18vh, 15.5rem);
+            align-self: start;
+            justify-self: center;
+            padding: clamp(1.8rem, 2.8vw, 2.3rem);
+            text-align: center;
+            overflow: hidden;
+        }
+        .slide#s5b .s5b-kicker {
+            font-size: clamp(0.8rem, 1.1vw, 0.9rem);
+            font-weight: 800;
+            letter-spacing: 0.22em;
+            text-transform: uppercase;
+            color: #94a3b8;
+        }
+        .slide#s5b .s5b-title {
+            margin-top: 1.25rem;
+            font-size: clamp(1.75rem, 2.55vw, 2.2rem);
+            font-weight: 900;
+            line-height: 1.12;
+            letter-spacing: -0.04em;
+            color: #f8fafc;
+            text-wrap: balance;
+        }
+        .slide#s5b .s5b-copy {
+            margin-top: 1rem;
+            font-size: clamp(0.98rem, 1.4vw, 1.12rem);
+            line-height: 1.42;
+            color: #cbd5e1;
+            text-wrap: balance;
+        }
+        @media (max-width: 1100px) {
+            .slide#s5b .s5b-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Slide 6 — painel Gemma (direita) */
+        .slide#s6 .s6-gemma-icon {
+            width: clamp(4rem, 7vw, 6.5rem);
+            height: clamp(4rem, 7vw, 6.5rem);
+            flex-shrink: 0;
+        }
+        .slide#s6 .s6-gemma-icon svg {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        /* Slide s6 — duas colunas: centradas na altura útil do slide */
+        .slide#s6 .s6-local-wrap {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+            width: 100%;
+        }
+        .slide#s6 .s6-local-grid {
+            flex: 1;
+            min-height: 0;
+            align-content: center;
+            align-items: stretch;
+        }
+        .slide#s6 .s6-local-grid > .glass {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            min-height: 0;
+        }
+
+        /* Slide s8 — narrativa curta: pacote vs token + comparação com FTE (telão) */
+        .slide#s8 .s8-tagline {
+            font-size: clamp(1rem, 2.2vw, 1.35rem);
+            line-height: 1.35;
+            max-width: min(48rem, 100%);
+        }
+        .slide#s8 .s8-flow {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+            justify-content: center;
+            gap: clamp(1rem, 2.8vh, 2rem);
+        }
+        .slide#s8 .s8-compare-row {
+            display: grid;
+            grid-template-columns: 1fr;
+            align-items: stretch;
+            gap: clamp(0.75rem, 2vw, 1.25rem);
+        }
+        @media (min-width: 900px) {
+            .slide#s8 .s8-compare-row {
+                grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.15fr);
+                align-items: center;
+            }
+        }
+        .slide#s8 .s8-arrow {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: clamp(1.75rem, 4vw, 2.5rem);
+            font-weight: 300;
+            color: rgba(148, 163, 184, 0.85);
+            line-height: 1;
+            padding: 0.25rem 0;
+        }
+        @media (max-width: 899px) {
+            .slide#s8 .s8-arrow {
+                transform: rotate(90deg);
+                padding: 0.15rem 0;
+            }
+        }
+        .slide#s8 .s8-card {
+            border-radius: 1.25rem;
+            padding: clamp(1.25rem, 3.5vw, 2rem);
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            min-height: 100%;
+            height: 100%;
+        }
+        .slide#s8 .s8-step {
+            font-size: clamp(0.7rem, 1.2vw, 0.8rem);
+            font-weight: 700;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: #94a3b8;
+        }
+        .slide#s8 .s8-fig {
+            font-size: clamp(2rem, 5.5vw, 3.75rem);
+            font-weight: 800;
+            letter-spacing: -0.03em;
+            line-height: 1.05;
+            color: #e2e8f0;
+        }
+        .slide#s8 .s8-fig span.s8-fig-unit {
+            display: block;
+            margin-top: 0.2em;
+            font-size: clamp(1rem, 2.2vw, 1.35rem);
+            font-weight: 600;
+            letter-spacing: 0;
+            color: #94a3b8;
+        }
+        .slide#s8 .s8-card-note {
+            font-size: clamp(0.9rem, 1.65vw, 1.1rem);
+            line-height: 1.45;
+            color: #cbd5e1;
+        }
+        .slide#s8 .s8-payoff {
+            border-radius: 1.25rem;
+            padding: clamp(1.25rem, 3vw, 1.85rem) clamp(1.25rem, 4vw, 2.5rem);
+            background: linear-gradient(135deg, rgba(99, 102, 241, 0.14), rgba(34, 211, 238, 0.08));
+            border: 1px solid rgba(255, 255, 255, 0.12);
+        }
+        .slide#s8 .s8-payoff-lead {
+            font-size: clamp(1.15rem, 2.5vw, 1.65rem);
+            font-weight: 700;
+            line-height: 1.3;
+            color: #f8fafc;
+        }
+        .slide#s8 .s8-payoff-sub {
+            margin-top: 0.65rem;
+            font-size: clamp(0.95rem, 1.75vw, 1.15rem);
+            line-height: 1.5;
+            color: #cbd5e1;
+        }
+        .slide#s8 .s8-disclaimer {
+            text-align: center;
+            font-size: clamp(0.65rem, 1.1vw, 0.75rem);
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: rgba(251, 191, 36, 0.95);
+        }
+
+        /* Slide 10 — triângulo de equilíbrio interativo (balão pode ultrapassar a caixa do gráfico) */
+        .slide#s10 {
+            overflow: visible;
+        }
+        .slide#s10 > h2.title-accent {
+            font-size: clamp(1.5rem, 4.8vw, 2.75rem);
+            margin-bottom: clamp(1rem, 2.5vh, 2rem);
+        }
+        .slide#s10 .eq-stage {
+            position: relative;
+            z-index: 2;
+            aspect-ratio: 1;
+            max-height: min(72vh, 820px);
+            max-width: min(92vw, 920px);
+            overflow: visible;
+        }
+        .slide#s10 .eq-svg {
+            position: relative;
+            z-index: 1;
+            max-height: 100%;
+            margin: 0 auto;
+        }
+        .slide#s10 .eq-orbit-line {
+            animation: eqOrbitDash 5s linear infinite;
+        }
+        @keyframes eqOrbitDash {
+            to {
+                stroke-dashoffset: -220;
+            }
+        }
+        .slide#s10 #eqPulseG {
+            transition:
+                transform 0.55s cubic-bezier(0.34, 1.3, 0.64, 1),
+                opacity 0.45s ease;
+        }
+        /* Estado inicial: só os três pilares, sem foco nem balão */
+        .slide#s10 .eq-stage[data-eq-edge="IDLE"] #eqPulseG {
+            opacity: 0;
+        }
+        .slide#s10 .eq-stage[data-eq-edge="IDLE"] .eq-caption {
+            visibility: hidden;
+            opacity: 0;
+            pointer-events: none;
+        }
+        .slide#s10 .eq-stage[data-eq-edge="IDLE"] .eq-lbl {
+            opacity: 1;
+            transform: none;
+        }
+        .slide#s10 .eq-stage[data-eq-edge="IDLE"] .eq-lbl--cost {
+            transform: translateX(-50%);
+        }
+        .slide#s10 .eq-lbl {
+            z-index: 2;
+            font-size: clamp(0.88rem, 2.2vw, 1.35rem) !important;
+            padding: clamp(0.4rem, 1.2vw, 0.65rem) clamp(0.55rem, 1.8vw, 1rem) !important;
+            transition: opacity 0.45s ease, box-shadow 0.45s ease, transform 0.45s ease, border-color 0.45s ease;
+        }
+        /* Destaque dos dois vértices da aresta onde o foco está (exceto estado inicial vazio) */
+        .slide#s10 .eq-stage[data-eq-edge]:not([data-eq-edge='IDLE']) .eq-lbl {
+            opacity: 0.4;
+        }
+        .slide#s10 .eq-stage[data-eq-edge="PF"] .eq-lbl--priv {
+            opacity: 1;
+            transform: scale(1.05);
+            box-shadow: 0 0 28px rgba(52, 211, 153, 0.4);
+            border-color: rgba(110, 231, 183, 0.85);
+        }
+        .slide#s10 .eq-stage[data-eq-edge="PF"] .eq-lbl--perf {
+            opacity: 1;
+            transform: scale(1.05);
+            box-shadow: 0 0 28px rgba(167, 139, 250, 0.45);
+            border-color: rgba(196, 181, 253, 0.85);
+        }
+        .slide#s10 .eq-stage[data-eq-edge="PF"] .eq-lbl--cost {
+            transform: translateX(-50%) scale(1);
+        }
+        .slide#s10 .eq-stage[data-eq-edge="CF"] .eq-lbl--cost {
+            opacity: 1;
+            transform: translateX(-50%) scale(1.05);
+            box-shadow: 0 0 28px rgba(129, 140, 248, 0.45);
+            border-color: rgba(165, 180, 252, 0.85);
+        }
+        .slide#s10 .eq-stage[data-eq-edge="CF"] .eq-lbl--perf {
+            opacity: 1;
+            transform: scale(1.05);
+            box-shadow: 0 0 28px rgba(167, 139, 250, 0.45);
+            border-color: rgba(196, 181, 253, 0.85);
+        }
+        .slide#s10 .eq-stage[data-eq-edge="CF"] .eq-lbl--priv {
+            transform: scale(1);
+        }
+        .slide#s10 .eq-stage[data-eq-edge="CP"] .eq-lbl--cost {
+            opacity: 1;
+            transform: translateX(-50%) scale(1.05);
+            box-shadow: 0 0 28px rgba(129, 140, 248, 0.45);
+            border-color: rgba(165, 180, 252, 0.85);
+        }
+        .slide#s10 .eq-stage[data-eq-edge="CP"] .eq-lbl--priv {
+            opacity: 1;
+            transform: scale(1.05);
+            box-shadow: 0 0 28px rgba(52, 211, 153, 0.4);
+            border-color: rgba(110, 231, 183, 0.85);
+        }
+        .slide#s10 .eq-stage[data-eq-edge="CP"] .eq-lbl--perf {
+            transform: scale(1);
+        }
+        /* Centro: “ponto de encontro” — os três vértices em equilíbrio */
+        .slide#s10 .eq-stage[data-eq-edge="CTR"] .eq-lbl {
+            opacity: 1;
+        }
+        .slide#s10 .eq-stage[data-eq-edge="CTR"] .eq-lbl--cost {
+            transform: translateX(-50%) scale(1.05);
+            box-shadow: 0 0 22px rgba(129, 140, 248, 0.35);
+            border-color: rgba(165, 180, 252, 0.75);
+        }
+        .slide#s10 .eq-stage[data-eq-edge="CTR"] .eq-lbl--priv {
+            transform: scale(1.05);
+            box-shadow: 0 0 22px rgba(52, 211, 153, 0.35);
+            border-color: rgba(110, 231, 183, 0.75);
+        }
+        .slide#s10 .eq-stage[data-eq-edge="CTR"] .eq-lbl--perf {
+            transform: scale(1.05);
+            box-shadow: 0 0 22px rgba(167, 139, 250, 0.38);
+            border-color: rgba(196, 181, 253, 0.75);
+        }
+        /* CP (esq.) e CF (dir.): mesma largura e folga ao triângulo — borda interna ≈11% / 89% (espelho) */
+
+        .slide#s10 .eq-caption {
+            position: absolute;
+            z-index: 5;
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            justify-content: center;
+            gap: clamp(0.35rem, 1vw, 0.55rem);
+            width: min(90vw, 22rem);
+            height: 9.5rem;
+            min-width: 0;
+            box-sizing: border-box;
+            padding: clamp(0.65rem, 1.85vw, 1.05rem) clamp(1rem, 2.75vw, 1.45rem);
+            border-radius: clamp(14px, 2vw, 22px);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            background: rgba(15, 23, 42, 0.38);
+            backdrop-filter: blur(var(--lg-blur));
+            -webkit-backdrop-filter: blur(var(--lg-blur));
+            font-size: clamp(0.95rem, 2.5vw, 1.35rem);
+            font-weight: 600;
+            line-height: 1.25;
+            letter-spacing: 0.02em;
+            color: rgba(248, 250, 252, 0.96);
+            text-shadow: none;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+            pointer-events: none;
+            text-align: center;
+            transition: left 0.55s cubic-bezier(0.34, 1.2, 0.64, 1),
+                top 0.55s cubic-bezier(0.34, 1.2, 0.64, 1),
+                right 0.55s cubic-bezier(0.34, 1.2, 0.64, 1),
+                transform 0.55s cubic-bezier(0.34, 1.2, 0.64, 1),
+                opacity 0.35s ease;
+        }
+        .slide#s10 .eq-caption__in {
+            display: block;
+            width: 100%;
+            min-width: 0;
+            margin-inline: auto;
+            text-align: center;
+            font-weight: 800;
+            letter-spacing: 0.03em;
+            line-height: 1.3;
+            white-space: normal;
+            overflow-wrap: break-word;
+            word-wrap: break-word;
+        }
+        .slide#s10 .eq-caption__out {
+            display: block;
+            width: 100%;
+            min-width: 0;
+            margin-inline: auto;
+            text-align: center;
+            white-space: normal;
+            font-weight: 600;
+            font-size: 0.92em;
+            opacity: 0.88;
+            letter-spacing: 0.02em;
+            line-height: 1.38;
+            color: rgba(226, 232, 240, 0.92);
+            overflow-wrap: break-word;
+            word-wrap: break-word;
+        }
+        .slide#s10 .eq-hint {
+            position: absolute;
+            bottom: clamp(0.35rem, 1.5vh, 0.85rem);
+            left: clamp(0.75rem, 3vw, 1.75rem);
+            right: auto;
+            top: auto;
+            margin: 0;
+            max-width: min(92vw, 42rem);
+            text-align: left;
+            z-index: 8;
+            font-size: clamp(9px, 1.25vw, 12px);
+            letter-spacing: 0.07em;
+            line-height: 1.35;
+            color: rgba(148, 163, 184, 0.82);
+            pointer-events: none;
+        }
+
+        h1, h2, h3, h4 {
+            font-family: 'Roboto', system-ui, sans-serif;
+            font-weight: 800;
+            letter-spacing: -0.03em;
+            color: #ffffff;
+        }
+
+        .title-accent {
+            position: relative;
+            padding-left: 22px;
+            border: none;
+            text-transform: uppercase;
+            letter-spacing: 0.12em;
+            font-size: clamp(26px, 3.2vw, 48px);
+            font-weight: 800;
+            margin-bottom: clamp(1.25rem, 3vh, 2.5rem);
+            color: #ffffff;
+        }
+
+        /* Títulos sempre brancos — ganha de utilitários Tailwind (text-indigo-*, etc.) */
+        .tahoe-liquid .slide h1,
+        .tahoe-liquid .slide h2,
+        .tahoe-liquid .slide h3,
+        .tahoe-liquid .slide h4 {
+            color: #ffffff !important;
+        }
+        .tahoe-liquid .slide h1 .gradient-text,
+        .tahoe-liquid .slide .gradient-text {
+            color: transparent !important;
+            -webkit-background-clip: text !important;
+            background-clip: text !important;
+        }
+        .title-accent::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 0.12em;
+            bottom: 0.12em;
+            width: 4px;
+            border-radius: 4px;
+            background: linear-gradient(180deg, #a78bfa, #3b82f6, #22d3ee);
+            box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
+        }
+
+        .gradient-text {
+            background: linear-gradient(135deg, #e9d5ff 0%, #93c5fd 45%, #67e8f9 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+
+        .pill-tag {
+            display: inline-block;
+            font-size: clamp(11px, 1.25vw, 15px);
+            font-weight: 700;
+            letter-spacing: 0.2em;
+            text-transform: uppercase;
+            padding: clamp(10px, 1.5vw, 14px) clamp(16px, 2.5vw, 28px);
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            background: rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            color: var(--text-muted);
+            box-shadow: none;
+        }
+
+        .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(16px, 3vw, 40px); }
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(28px, 5vw, 72px); align-items: center; }
+
+        /* Slide s3 — roadmap */
+        .slide#s3 {
+            flex: 1;
+            min-height: 0;
+        }
+        .slide#s3 .s3-shell {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+            justify-content: center;
+        }
+        .slide#s3 .s3-intro {
+            max-width: min(62rem, 100%);
+            font-size: clamp(1rem, 1.85vw, 1.18rem);
+            line-height: 1.5;
+            color: #cbd5e1;
+        }
+        .slide#s3 .s3-roadmap-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            grid-template-rows: auto auto;
+            gap: clamp(0.85rem, 2vw, 1.4rem);
+            align-content: center;
+        }
+        .slide#s3 .s3-roadmap-card {
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            text-align: left;
+            padding: clamp(1.1rem, 2.1vh, 1.45rem) clamp(1.1rem, 2.2vw, 1.4rem);
+            gap: clamp(0.45rem, 1vh, 0.7rem);
+            min-height: 0;
+            border-radius: var(--radius-card);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(var(--lg-blur));
+            -webkit-backdrop-filter: blur(var(--lg-blur));
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+            height: fit-content;
+            align-self: start;
+        }
+        .slide#s3 .s3-roadmap-card--1 { --s3-accent: #22d3ee; }
+        .slide#s3 .s3-roadmap-card--2 { --s3-accent: #818cf8; }
+        .slide#s3 .s3-roadmap-card--3 { --s3-accent: #34d399; }
+        .slide#s3 .s3-roadmap-card--4 { --s3-accent: #f59e0b; }
+        .slide#s3 .s3-roadmap-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+        }
+        .slide#s3 .s3-roadmap-card h3 {
+            font-size: clamp(1.05rem, 1.9vw, 1.35rem);
+            font-weight: 800;
+            line-height: 1.25;
+            color: rgba(255, 255, 255, 0.96);
+        }
+        .slide#s3 .s3-roadmap-card p {
+            font-size: clamp(0.82rem, 1.25vw, 0.96rem);
+            line-height: 1.42;
+            max-width: 32ch;
+            color: rgba(255, 255, 255, 0.72);
+        }
+        .slide#s3 .s3-roadmap-card .s3-roadmap-icon {
+            font-size: clamp(1.15rem, 2vw, 1.45rem);
+            color: color-mix(in srgb, var(--s3-accent, #22d3ee) 78%, white) !important;
+        }
+        .slide#s3 .s3-roadmap-line {
+            margin-top: clamp(1rem, 2vh, 1.5rem);
+            font-size: clamp(0.86rem, 1.2vw, 0.96rem);
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: rgba(148, 163, 184, 0.92);
+        }
+        .bio-slide-body {
+            display: flex;
+            flex: 1;
+            min-height: 0;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+        }
+        .bio-card {
+            width: min(100%, 62rem);
+            margin-inline: auto;
+            padding: clamp(2rem, 4vw, 3.5rem) clamp(1.75rem, 5vw, 4rem);
+        }
+        .bio-list {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            gap: clamp(1rem, 2.5vw, 2rem);
+        }
+        .bio-list li {
+            display: flex;
+            align-items: flex-start;
+            gap: clamp(0.75rem, 2vw, 1.25rem);
+            color: rgba(226, 232, 240, 0.95);
+            font-size: clamp(1.15rem, 2vw, 1.65rem);
+            line-height: 1.5;
+        }
+        /* Ícone sem caixa: coluna fixa alinha todas as linhas de texto à mesma margem */
+        .bio-list__icon {
+            flex: 0 0 clamp(2rem, 3.5vw, 2.75rem);
+            width: clamp(2rem, 3.5vw, 2.75rem);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #a5b4fc;
+            font-size: clamp(1.35rem, 2.2vw, 1.85rem);
+            line-height: 1;
+            margin-top: 0.14em;
+        }
+        .bio-list__icon i {
+            display: block;
+            line-height: 1;
+        }
+        .bio-list__text {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .progress-bar {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            height: clamp(4px, 0.35vh, 8px);
+            background: linear-gradient(90deg, #7c3aed, #2563eb, #06b6d4);
+            transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+            z-index: 100;
+            box-shadow: 0 0 20px rgba(34, 211, 238, 0.35);
+        }
+        .slide-number {
+            position: fixed;
+            bottom: clamp(16px, 2.5vh, 32px);
+            left: clamp(16px, 3vw, 40px);
+            font-size: clamp(12px, 1.35vw, 18px);
+            font-weight: 500;
+            letter-spacing: 0.08em;
+            color: var(--text-dim);
+            z-index: 100;
+        }
+
+        .choice-btn.selected {
+            background: rgba(10, 132, 255, 0.45);
+            color: #ffffff;
+            border-color: rgba(255, 255, 255, 0.35);
+            transform: scale(1.05);
+            box-shadow: 0 4px 20px rgba(10, 132, 255, 0.35);
+        }
+        .chart-container {
+            position: relative;
+            flex: 1;
+            min-height: clamp(200px, 36vh, 560px);
+            width: 100%;
+        }
+
+        .huge-text {
+            font-size: clamp(4rem, 14vw, 11rem);
+            font-weight: 900;
+            line-height: 1;
+            letter-spacing: -0.04em;
+            background: linear-gradient(180deg, rgba(139, 92, 246, 0.45), rgba(59, 130, 246, 0.28));
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+
+        input[type="range"] {
+            accent-color: #22d3ee;
+        }
+
+        /* Slides claros — vidro sobre fundo claro */
+        .slide--light {
+            background: transparent;
+            color: #0a0a0a;
+        }
+        .slide--light h2,
+        .slide--light h3 {
+            color: #ffffff !important;
+        }
+        .slide--light h1:not(.retro-qa-title) {
+            color: #ffffff !important;
+        }
+        .slide--light .title-accent {
+            color: #ffffff !important;
+        }
+        .slide--light .title-accent::before {
+            background: linear-gradient(180deg, #6366f1, #0ea5e9, #22d3ee);
+        }
+        .slide--light .glass {
+            background: rgba(255, 255, 255, 0.52);
+            border-color: rgba(255, 255, 255, 0.55);
+            backdrop-filter: blur(var(--lg-blur));
+            -webkit-backdrop-filter: blur(var(--lg-blur));
+            box-shadow: 0 6px 24px rgba(15, 23, 42, 0.08);
+        }
+        .slide--light .text-slate-300,
+        .slide--light .text-slate-400,
+        .slide--light .text-slate-500,
+        .slide--light .text-slate-600,
+        .slide--light .text-slate-700 {
+            color: #475569 !important;
+        }
+        .slide--light .text-indigo-400,
+        .slide--light .text-indigo-500,
+        .slide--light .text-indigo-600 {
+            color: #4f46e5 !important;
+        }
+        .slide--light .border-slate-700,
+        .slide--light .border-slate-800 {
+            border-color: rgba(0, 0, 0, 0.1) !important;
+        }
+        .slide--light .bg-black\/90 {
+            background: rgba(255, 255, 255, 0.85) !important;
+            border-color: rgba(0, 0, 0, 0.08) !important;
+            color: #0f172a !important;
+        }
+        .slide--light .text-slate-800 {
+            color: #94a3b8 !important;
+        }
+        .slide--light .pill-tag {
+            background: rgba(255, 255, 255, 0.65);
+            border-color: rgba(0, 0, 0, 0.08);
+            color: #64748b;
+        }
+        .slide--light table thead {
+            background: rgba(79, 70, 229, 0.12) !important;
+        }
+        .slide--light table thead th {
+            color: #312e81 !important;
+        }
+        .slide--light table tbody td {
+            color: #334155 !important;
+        }
+
+        /* Blocos de código — translúcido + blur */
+        .tahoe-liquid .bg-black\/90 {
+            background: rgba(8, 11, 18, 0.72) !important;
+            backdrop-filter: blur(var(--lg-blur));
+            -webkit-backdrop-filter: blur(var(--lg-blur));
+            border: 1px solid rgba(255, 255, 255, 0.12) !important;
+            border-radius: var(--radius-card) !important;
+            box-shadow: 0 10px 32px rgba(0, 0, 0, 0.3);
+            color: rgba(226, 232, 240, 0.95) !important;
+        }
+        .tahoe-liquid .bg-black\/90 .text-indigo-300 {
+            color: #93c5fd !important;
+        }
+
+        /* Triângulo — neon suave */
+        .slide#s10 .eq-tri-bg {
+            fill: rgba(99, 102, 241, 0.1) !important;
+            stroke: rgba(255, 255, 255, 0.08) !important;
+        }
+        .slide#s10 .eq-orbit-line {
+            stroke: rgba(34, 211, 238, 0.65) !important;
+        }
+        .slide#s10 .eq-tri-outline {
+            stroke: rgba(129, 140, 248, 0.85) !important;
+        }
+        .slide#s10 .eq-pulse {
+            fill: #22d3ee !important;
+        }
+
+        .slide#s10 .eq-lbl {
+            font-family: 'Roboto', sans-serif !important;
+            border-radius: 14px !important;
+            border-width: 1px !important;
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            letter-spacing: 0.06em !important;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+        }
+        .slide#s10 .eq-lbl--cost {
+            color: #a5b4fc !important;
+            background: rgba(15, 23, 42, 0.65) !important;
+            border-color: rgba(129, 140, 248, 0.45) !important;
+        }
+        .slide#s10 .eq-lbl--priv {
+            color: #6ee7b7 !important;
+            background: rgba(15, 23, 42, 0.65) !important;
+            border-color: rgba(52, 211, 153, 0.45) !important;
+        }
+        .slide#s10 .eq-lbl--perf {
+            color: #d8b4fe !important;
+            background: rgba(15, 23, 42, 0.65) !important;
+            border-color: rgba(167, 139, 250, 0.45) !important;
+        }
+
+        .retro-qa-title {
+            font-family: 'Roboto', system-ui, sans-serif;
+            font-weight: 900;
+            font-size: clamp(4rem, 18vw, 12rem);
+            line-height: 1;
+            letter-spacing: -0.04em;
+            color: #ffffff !important;
+            text-shadow: 0 4px 40px rgba(0, 0, 0, 0.45);
+        }
+
+        #lLabel {
+            color: #22d3ee !important;
+            font-weight: 700;
+        }
+    </style>
+</head>
+<body class="tahoe-liquid">
+    <div class="mesh-bg" aria-hidden="true"></div>
+    <canvas id="particleCanvas"></canvas>
+
+    <div class="progress-bar" id="progressBar" style="width: 0%;"></div>
+    <div class="slide-number" id="slideNum">1 / 23</div>
+
+    <main class="slide-deck" id="deck">
+        
+        <!-- Slide 1: Capa -->
+        <section class="slide active" id="s1">
+            <div class="hero-stack flex h-full flex-col items-center justify-center text-center">
+                <span class="pill-tag mb-10">Semana da Engenharia</span>
+                <h1 class="text-8xl font-black mb-8 tracking-tighter uppercase leading-none sm:text-9xl">IA Além do <span class="gradient-text">Chat</span></h1>
+                <p class="text-2xl sm:text-3xl lg:text-4xl text-slate-400 max-w-[min(42rem,92vw)] font-light leading-relaxed tracking-tight">Inteligência Artificial aplicada</p>
+                <div class="mt-14 h-px w-52 max-w-[90vw] mx-auto bg-gradient-to-r from-transparent via-white/35 to-transparent" aria-hidden="true"></div>
+                <p class="mt-12 font-medium text-slate-500 uppercase tracking-[0.25em] text-sm sm:text-base">Gabriel Peregrino · AB-Inbev BEES</p>
+            </div>
+        </section>
+
+        <!-- Slide 2: Gabriel Peregrino -->
+        <section class="slide" id="s2">
+            <div class="flex h-full min-h-0 w-full flex-1 flex-col">
+                <h2 class="title-accent shrink-0">Gabriel Peregrino</h2>
+                <div class="bio-slide-body">
+                    <div class="glass bio-card flex flex-col justify-center">
+                        <ul class="bio-list">
+                            <li>
+                                <span class="bio-list__icon" aria-hidden="true"><i class="fa-solid fa-graduation-cap"></i></span>
+                                <span class="bio-list__text">Formado em <strong>Engenharia de Controle e Automação</strong></span>
+                            </li>
+                            <li>
+                                <span class="bio-list__icon" aria-hidden="true"><i class="fa-solid fa-award"></i></span>
+                                <span class="bio-list__text">MBA em <strong>Data Science &amp; Analytics</strong></span>
+                            </li>
+                            <li>
+                                <span class="bio-list__icon" aria-hidden="true"><i class="fa-solid fa-briefcase"></i></span>
+                                <span class="bio-list__text">Gerente de Projetos na <strong>AB-Inbev BEES</strong></span>
+                            </li>
+                            <li>
+                                <span class="bio-list__icon" aria-hidden="true"><i class="fa-solid fa-helmet-safety"></i></span>
+                                <span class="bio-list__text">Especialista em <strong>Engenharia de Confiabilidade</strong></span>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 3: Roadmap -->
+        <section class="slide slide--light flex min-h-0 flex-col" id="s3">
+            <div class="s3-shell">
+                <h2 class="title-accent shrink-0">Roadmap</h2>
+                <div class="s3-roadmap-grid mt-6 min-h-0 flex-1 items-stretch">
+                    <div class="glass s3-roadmap-card s3-roadmap-card--1">
+                        <div class="s3-roadmap-top">
+                            <i class="fa-solid fa-compass s3-roadmap-icon" aria-hidden="true"></i>
+                        </div>
+                        <h3>1. O que mudou</h3>
+                        <p>
+                            Saímos do chat como interface e entramos em fluxos que executam etapas, usam ferramentas e pedem critérios de projeto.
+                        </p>
+                    </div>
+                    <div class="glass s3-roadmap-card s3-roadmap-card--2">
+                        <div class="s3-roadmap-top">
+                            <i class="fa-solid fa-microchip s3-roadmap-icon" aria-hidden="true"></i>
+                        </div>
+                        <h3>2. Como funciona</h3>
+                        <p>
+                            Parâmetros, escala de modelos, nuvem e execução local: o mínimo necessário para não tratar IA como caixa-preta.
+                        </p>
+                    </div>
+                    <div class="glass s3-roadmap-card s3-roadmap-card--3">
+                        <div class="s3-roadmap-top">
+                            <i class="fa-solid fa-scale-balanced s3-roadmap-icon" aria-hidden="true"></i>
+                        </div>
+                        <h3>3. Onde estão os trade-offs</h3>
+                        <p>
+                            Custo, contexto, privacidade e desempenho: as restrições que realmente definem a solução.
+                        </p>
+                    </div>
+                    <div class="glass s3-roadmap-card s3-roadmap-card--4">
+                        <div class="s3-roadmap-top">
+                            <i class="fa-solid fa-screwdriver-wrench s3-roadmap-icon" aria-hidden="true"></i>
+                        </div>
+                        <h3>4. Aplicações práticas</h3>
+                        <p>
+                            Workflows, código legado, análise estatística, arquitetura e manufatura para fechar com próximos passos.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 4: O Fim da Era do Chat -->
+        <section class="slide" id="s4">
+            <div class="flex h-full min-h-0 w-full flex-1 flex-col">
+                <h2 class="title-accent shrink-0">IA não é mais só uma interface de conversa</h2>
+                <div class="flex min-h-0 flex-1 flex-col items-center justify-center">
+                    <div class="glass w-full max-w-3xl border-indigo-500/30">
+                        <p class="text-2xl leading-relaxed">Em muitos casos ela virou uma <strong>camada de execução</strong>: consulta contexto, chama ferramentas e percorre etapas até entregar algo utilizável.</p>
+                    </div>
+                    <p class="mt-12 w-full max-w-3xl text-slate-500 text-xl font-light">A mudança importante para engenharia é esta: sair de resposta isolada e entrar em <strong>fluxo orientado a objetivo</strong>.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 4a: O Motor de Probabilidade -->
+        <section class="slide" id="s4a">
+            <div class="flex h-full min-h-0 w-full flex-1 flex-col">
+                <h2 class="title-accent shrink-0">O motor sob o capô: Estatística, não pensamento</h2>
+                <div class="flex min-h-0 flex-1 flex-col items-center justify-center space-y-8">
+                    <div class="glass w-full max-w-4xl p-8 border-indigo-500/30">
+                        <p class="text-3xl leading-relaxed text-slate-300">
+                            LLMs não "entendem" o mundo nem pensam criticamente. Eles são modelos matemáticos avançados projetados para <strong class="text-white">prever a próxima palavra</strong> (token) mais provável.
+                        </p>
+                    </div>
+                    <div class="flex flex-col sm:flex-row gap-6 w-full max-w-4xl">
+                        <div class="glass flex-1 p-6 border-cyan-500/30 bg-cyan-500/5">
+                            <h3 class="text-xl font-bold text-cyan-300 mb-4 uppercase tracking-wider">A Geração</h3>
+                            <p class="text-xl leading-relaxed text-slate-400">
+                                Dada a frase "O céu é...", a estatística diz que a próxima palavra tem <strong class="text-cyan-200">98% de chance</strong> de ser "azul". É um jogo gigantesco de autocompletar.
+                            </p>
+                        </div>
+                        <div class="glass flex-1 p-6 border-amber-500/30 bg-amber-500/5">
+                            <h3 class="text-xl font-bold text-amber-300 mb-4 uppercase tracking-wider">A Alucinação</h3>
+                            <p class="text-xl leading-relaxed text-slate-400">
+                                Como não há uma base de "fatos reais" ou raciocínio lógico interno, a IA inventa informações com total convicção se os padrões estatísticos apontarem para isso.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 5: Chat vs. Agente (tabela comparativa) -->
+        <section class="slide" id="s4b">
+            <div class="flex h-full min-h-0 w-full flex-1 flex-col">
+                <h2 class="title-accent shrink-0">Chat vs. agente</h2>
+                <div class="flex min-h-0 flex-1 flex-col items-stretch justify-center">
+                    <div class="glass w-full max-w-[min(72rem,100%)] overflow-x-auto overflow-y-visible mx-auto">
+                        <table class="w-full min-w-[min(100%,42rem)] border-collapse text-left">
+                            <thead>
+                                <tr class="border-b border-white/[0.14]">
+                                    <th class="p-3 font-bold text-white sm:p-4">Característica</th>
+                                    <th class="p-3 font-bold text-white sm:p-4">IA em Chat (LLM clássico)</th>
+                                    <th class="p-3 font-bold text-white sm:p-4">IA agentic (Agente)</th>
+                                </tr>
+                            </thead>
+                            <tbody class="text-slate-300">
+                                <tr class="border-b border-white/[0.1]">
+                                    <td class="p-3 font-bold text-white sm:p-4">Interação</td>
+                                    <td class="p-3 sm:p-4">Reativa (pergunta e resposta)</td>
+                                    <td class="p-3 sm:p-4">Proativa (objetivo e execução)</td>
+                                </tr>
+                                <tr class="border-b border-white/[0.1]">
+                                    <td class="p-3 font-bold text-white sm:p-4">Raciocínio</td>
+                                    <td class="p-3 sm:p-4">Linear e imediato</td>
+                                    <td class="p-3 sm:p-4">Iterativo (pensa, age, observa, corrige)</td>
+                                </tr>
+                                <tr class="border-b border-white/[0.1]">
+                                    <td class="p-3 font-bold text-white sm:p-4">Ferramentas</td>
+                                    <td class="p-3 sm:p-4">Geralmente limitada ao texto</td>
+                                    <td class="p-3 sm:p-4">Usa APIs, navegador, Python, calendário</td>
+                                </tr>
+                                <tr class="border-b border-white/[0.1]">
+                                    <td class="p-3 font-bold text-white sm:p-4">Autonomia</td>
+                                    <td class="p-3 sm:p-4">Baixa (depende de cada prompt)</td>
+                                    <td class="p-3 sm:p-4">Maior, mas ainda sob supervisão e critério humano</td>
+                                </tr>
+                                <tr class="border-b border-white/[0.1]">
+                                    <td class="p-3 font-bold text-white sm:p-4">Exemplo</td>
+                                    <td class="p-3 sm:p-4">“Escreva um código de matriz”</td>
+                                    <td class="p-3 sm:p-4">“Crie, teste e publique a ferramenta de matriz no GitHub”</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 8: Modelos cloud -->
+        <section class="slide" id="s5">
+            <div class="s5-cloud-wrap">
+                <h2 class="title-accent shrink-0">Modelos na nuvem: onde cada um entra</h2>
+                <div class="grid-3 s5-cloud-grid mt-6">
+                    <div class="glass p-8 text-center space-y-4">
+                    <div class="assist-icon assist-icon--openai" aria-hidden="true">
+                        <!-- OpenAI: SVG inline (Simple Icons v14.8.0 · CC0). Sem ficheiros externos. -->
+                        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" role="img" focusable="false">
+                            <path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/>
+                        </svg>
+                    </div>
+                    <h3 class="font-bold text-xl">ChatGPT <span class="text-slate-500 font-semibold text-base">(OpenAI)</span></h3>
+                    <p class="text-sm text-slate-400">Boa referência para <strong>raciocínio</strong>, programação e tarefas iterativas com uso frequente de ferramentas.</p>
+                    </div>
+                    <div class="glass border-indigo-500/40 p-8 text-center space-y-4">
+                    <div class="assist-icon assist-icon--claude" aria-hidden="true">
+                        <!-- Claude: SVG inline (Simple Icons v14.8.0 · slug: claude) -->
+                        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" role="img" focusable="false">
+                            <path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/>
+                        </svg>
+                    </div>
+                    <h3 class="font-bold text-xl">Claude <span class="text-slate-500 font-semibold text-base">(Anthropic)</span></h3>
+                    <p class="text-sm text-slate-400">Costuma funcionar bem em <strong>documentação técnica</strong>, escrita estruturada e revisão de fluxos.</p>
+                    </div>
+                    <div class="glass p-8 text-center space-y-4">
+                    <div class="assist-icon assist-icon--gemini" aria-hidden="true">
+                        <!-- Gemini: SVG inline (Simple Icons v14.8.0 · slug: googlegemini) + gradiente -->
+                        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" role="img" focusable="false">
+                            <defs>
+                                <linearGradient id="s5-gemini-brand" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stop-color="#4285F4"/>
+                                    <stop offset="35%" stop-color="#9B72CB"/>
+                                    <stop offset="70%" stop-color="#D96570"/>
+                                    <stop offset="100%" stop-color="#F4B400"/>
+                                </linearGradient>
+                            </defs>
+                            <path fill="url(#s5-gemini-brand)" d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"/>
+                        </svg>
+                    </div>
+                    <h3 class="font-bold text-xl">Gemini <span class="text-slate-500 font-semibold text-base">(Google)</span></h3>
+                    <p class="text-sm text-slate-400">Útil quando <strong>contexto longo</strong> e ecossistema Google fazem diferença na análise.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 6: Tokens -->
+        <section class="slide" id="s5b">
+            <div class="s5b-shell">
+                <h2 class="title-accent shrink-0">O que são tokens</h2>
+                <p class="s5b-lede mt-4 shrink-0">
+                    Token é o pedaço de texto que o modelo lê e gera. A cobrança e o limite de contexto usam essa unidade.
+                </p>
+                <div class="s5b-grid-wrap min-h-0 flex-1">
+                    <div class="s5b-grid">
+                        <div class="glass s5b-card flex h-fit flex-col justify-center">
+                            <p class="s5b-kicker">Entrada</p>
+                            <p class="s5b-title">o que você envia</p>
+                            <p class="s5b-copy">pergunta, instrução, histórico e trechos de documento</p>
+                        </div>
+                        <div class="glass s5b-card flex h-fit flex-col justify-center border-cyan-500/25">
+                            <p class="s5b-kicker">Saída</p>
+                            <p class="s5b-title">o que o modelo responde</p>
+                            <p class="s5b-copy">texto final, código, resumo ou plano</p>
+                        </div>
+                        <div class="glass s5b-card flex h-fit flex-col justify-center">
+                            <p class="s5b-kicker">Na prática</p>
+                            <p class="s5b-title">mais texto = mais tokens</p>
+                            <p class="s5b-copy">mais custo e menos espaço livre na janela de contexto</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 7: Parâmetros (rede neural) -->
+        <section class="slide flex min-h-0 flex-col" id="s7b">
+            <div class="s7b-shell h-full min-h-0">
+                <h2 class="title-accent shrink-0">Parâmetros</h2>
+                <p class="s7b-lede mt-3 max-w-[min(56rem,96vw)] shrink-0 leading-snug text-slate-300">
+                    <strong class="text-white">Parâmetros</strong> são os números internos do modelo.
+                    Eles guardam o que foi aprendido no treino e definem como a resposta é produzida.
+                </p>
+                <div class="grid-2 mt-5 min-h-0 flex-1 items-stretch gap-8">
+                    <div class="glass flex min-h-0 flex-col justify-center space-y-4 overflow-y-auto border border-white/[0.08] p-8 sm:p-10 lg:p-12">
+                        <ul class="s7b-body-list space-y-4 text-slate-300">
+                            <li class="flex gap-3">
+                                <span class="s7b-bullet-mark shrink-0 font-mono font-bold text-cyan-400">•</span>
+                                <span><strong class="text-slate-200">Mais parâmetros</strong> costumam significar mais capacidade, mas também mais custo e mais memória.</span>
+                            </li>
+                            <li class="flex gap-3">
+                                <span class="s7b-bullet-mark shrink-0 font-mono font-bold text-cyan-400">•</span>
+                                <span><strong class="text-slate-200">Treinar</strong> é ajustar esses números. Usar o modelo no dia a dia é só aplicar o que já foi aprendido.</span>
+                            </li>
+                            <li class="flex gap-3">
+                                <span class="s7b-bullet-mark shrink-0 font-mono font-bold text-cyan-400">•</span>
+                                <span><strong class="text-slate-200">No desenho ao lado</strong>, cada ligação carrega parte desse aprendizado até chegar na resposta final.</span>
+                            </li>
+                        </ul>
+                    </div>
+                    <div class="s7b-nn-wrap glass flex min-h-0 flex-col justify-center rounded-2xl border border-white/[0.08] p-6 shadow-inner sm:p-8 lg:p-10">
+                        <svg class="s7b-svg" viewBox="0 0 300 188" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Rede neural simples: entrada, camada oculta e saída, com ligações que representam pesos">
+                            <defs>
+                                <linearGradient id="s7b-nn-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                    <stop offset="0%" stop-color="#818cf8" stop-opacity="0.45" />
+                                    <stop offset="50%" stop-color="#22d3ee" stop-opacity="1" />
+                                    <stop offset="100%" stop-color="#818cf8" stop-opacity="0.45" />
+                                </linearGradient>
+                            </defs>
+                            <text x="42" y="17" text-anchor="middle" fill="#94a3b8" font-size="12" font-weight="700" letter-spacing="0.06em">ENTRADA</text>
+                            <text x="150" y="17" text-anchor="middle" fill="#94a3b8" font-size="12" font-weight="700" letter-spacing="0.06em">OCULTA</text>
+                            <text x="258" y="17" text-anchor="middle" fill="#94a3b8" font-size="12" font-weight="700" letter-spacing="0.06em">SAÍDA</text>
+                            <g class="s7b-nn-edges" aria-hidden="true">
+                                <line class="s7b-nn-edge" style="--e:0" x1="42" y1="48" x2="150" y2="38" />
+                                <line class="s7b-nn-edge" style="--e:1" x1="42" y1="48" x2="150" y2="81" />
+                                <line class="s7b-nn-edge" style="--e:2" x1="42" y1="48" x2="150" y2="124" />
+                                <line class="s7b-nn-edge" style="--e:3" x1="42" y1="48" x2="150" y2="167" />
+                                <line class="s7b-nn-edge" style="--e:4" x1="42" y1="98" x2="150" y2="38" />
+                                <line class="s7b-nn-edge" style="--e:5" x1="42" y1="98" x2="150" y2="81" />
+                                <line class="s7b-nn-edge" style="--e:6" x1="42" y1="98" x2="150" y2="124" />
+                                <line class="s7b-nn-edge" style="--e:7" x1="42" y1="98" x2="150" y2="167" />
+                                <line class="s7b-nn-edge" style="--e:8" x1="42" y1="148" x2="150" y2="38" />
+                                <line class="s7b-nn-edge" style="--e:9" x1="42" y1="148" x2="150" y2="81" />
+                                <line class="s7b-nn-edge" style="--e:10" x1="42" y1="148" x2="150" y2="124" />
+                                <line class="s7b-nn-edge" style="--e:11" x1="42" y1="148" x2="150" y2="167" />
+                                <line class="s7b-nn-edge" style="--e:12" x1="150" y1="38" x2="258" y2="80" />
+                                <line class="s7b-nn-edge" style="--e:13" x1="150" y1="38" x2="258" y2="126" />
+                                <line class="s7b-nn-edge" style="--e:14" x1="150" y1="81" x2="258" y2="80" />
+                                <line class="s7b-nn-edge" style="--e:15" x1="150" y1="81" x2="258" y2="126" />
+                                <line class="s7b-nn-edge" style="--e:16" x1="150" y1="124" x2="258" y2="80" />
+                                <line class="s7b-nn-edge" style="--e:17" x1="150" y1="124" x2="258" y2="126" />
+                                <line class="s7b-nn-edge" style="--e:18" x1="150" y1="167" x2="258" y2="80" />
+                                <line class="s7b-nn-edge" style="--e:19" x1="150" y1="167" x2="258" y2="126" />
+                            </g>
+                            <g class="s7b-nn-nodes">
+                                <g class="s7b-neuron" transform="translate(42,48)"><circle r="13" fill="#0f172a" stroke="#818cf8" stroke-width="2" /><text y="4" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="700">x₁</text></g>
+                                <g class="s7b-neuron" transform="translate(42,98)"><circle r="13" fill="#0f172a" stroke="#818cf8" stroke-width="2" /><text y="4" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="700">x₂</text></g>
+                                <g class="s7b-neuron" transform="translate(42,148)"><circle r="13" fill="#0f172a" stroke="#818cf8" stroke-width="2" /><text y="4" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="700">x₃</text></g>
+                                <g class="s7b-neuron" transform="translate(150,38)"><circle r="12" fill="#1e293b" stroke="#a78bfa" stroke-width="1.8" /><text y="3.5" text-anchor="middle" fill="#e9d5ff" font-size="10" font-weight="700">h₁</text></g>
+                                <g class="s7b-neuron" transform="translate(150,81)"><circle r="12" fill="#1e293b" stroke="#a78bfa" stroke-width="1.8" /><text y="3.5" text-anchor="middle" fill="#e9d5ff" font-size="10" font-weight="700">h₂</text></g>
+                                <g class="s7b-neuron" transform="translate(150,124)"><circle r="12" fill="#1e293b" stroke="#a78bfa" stroke-width="1.8" /><text y="3.5" text-anchor="middle" fill="#e9d5ff" font-size="10" font-weight="700">h₃</text></g>
+                                <g class="s7b-neuron" transform="translate(150,167)"><circle r="12" fill="#1e293b" stroke="#a78bfa" stroke-width="1.8" /><text y="3.5" text-anchor="middle" fill="#e9d5ff" font-size="10" font-weight="700">h₄</text></g>
+                                <g class="s7b-neuron" transform="translate(258,80)"><circle r="13" fill="#0f172a" stroke="#22d3ee" stroke-width="2" /><text y="4" text-anchor="middle" fill="#cffafe" font-size="11" font-weight="700">y₁</text></g>
+                                <g class="s7b-neuron" transform="translate(258,126)"><circle r="13" fill="#0f172a" stroke="#22d3ee" stroke-width="2" /><text y="4" text-anchor="middle" fill="#cffafe" font-size="11" font-weight="700">y₂</text></g>
+                            </g>
+                        </svg>
+                        <p class="mt-3 max-w-[26rem] text-center text-[10px] leading-snug text-slate-500">
+                            Pense nisso como uma rede de conexões: o treino ajusta essas conexões, e a resposta sai da combinação entre elas.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 8: Escalas -->
+        <section class="slide slide--light" id="s7">
+            <div class="s7-shell">
+                <h2 class="title-accent">Escala de modelos e escolha de uso</h2>
+                <div class="s7-body">
+                    <p class="s7-intro mt-3">
+                        A escolha do modelo muda conforme restrição de hardware, custo e profundidade da tarefa. Em vez de pensar em “o melhor modelo”, vale pensar em <strong class="text-white">qual faixa resolve este problema com o menor atrito</strong>.
+                    </p>
+                    <div class="s7-grid">
+                        <article class="s7-card s7-card--small">
+                            <div class="s7-card-top">
+                                <span class="text-2xl text-cyan-300" aria-hidden="true"><i class="fa-solid fa-bolt"></i></span>
+                            </div>
+                            <h3 class="s7-scale">Pequenos<br>(3B - 8B)</h3>
+                            <p class="s7-models">Llama / Phi-4</p>
+                            <p class="s7-copy">Leves, rápidos e mais viáveis para notebook, edge ou serviço simples de apoio.</p>
+                            <div class="s7-use">
+                                <span class="s7-use-label">Quando usar</span>
+                                <p class="s7-use-text">Classificação, extração, tradução e automações diretas com contexto curto.</p>
+                            </div>
+                        </article>
+                        <article class="s7-card s7-card--mid">
+                            <div class="s7-card-top">
+                                <span class="text-2xl text-indigo-300" aria-hidden="true"><i class="fa-solid fa-code-branch"></i></span>
+                            </div>
+                            <h3 class="s7-scale">Médios<br>(14B - 32B)</h3>
+                            <p class="s7-models">Mistral / Qwen-Coder</p>
+                            <p class="s7-copy">Equilíbrio melhor entre custo, contexto e qualidade para uso recorrente em times técnicos.</p>
+                            <div class="s7-use">
+                                <span class="s7-use-label">Quando usar</span>
+                                <p class="s7-use-text">Copilotos de código, RAG interno e fluxos de automação com mais etapas.</p>
+                            </div>
+                        </article>
+                        <article class="s7-card s7-card--large">
+                            <div class="s7-card-top">
+                                <span class="text-2xl text-amber-300" aria-hidden="true"><i class="fa-solid fa-diagram-project"></i></span>
+                            </div>
+                            <h3 class="s7-scale">Grandes<br>(70B+)</h3>
+                            <p class="s7-models">DeepSeek / Llama</p>
+                            <p class="s7-copy">Ganham profundidade, mas cobram mais em memória, latência e orçamento.</p>
+                            <div class="s7-use">
+                                <span class="s7-use-label">Quando usar</span>
+                                <p class="s7-use-text">Tarefas mais abertas, síntese longa e planejamento mais sofisticado.</p>
+                            </div>
+                        </article>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 9: Modelos locais -->
+        <section class="slide" id="s6">
+            <div class="s6-local-wrap">
+                <h2 class="title-accent shrink-0">Modelos locais</h2>
+                <div class="grid-2 s6-local-grid min-h-0 flex-1">
+                    <div class="glass space-y-6 p-8">
+                    <h3 class="text-2xl text-emerald-400 font-bold">Quando vale usar</h3>
+                    <ul class="space-y-4 text-lg">
+                        <li class="flex items-center gap-3 text-slate-300"><i class="fa-solid fa-shield-lock text-emerald-500"></i> Dados precisam ficar dentro da empresa.</li>
+                        <li class="flex items-center gap-3 text-slate-300"><i class="fa-solid fa-gauge-high text-emerald-500"></i> Resposta precisa ser rápida e sem internet.</li>
+                        <li class="flex items-center gap-3 text-slate-300"><i class="fa-solid fa-coins text-emerald-500"></i> O custo vai para a máquina, não para cada token.</li>
+                    </ul>
+                    </div>
+                    <div class="glass flex h-full min-h-0 flex-col justify-center border border-white/[0.08] px-8 py-8">
+                    <div class="flex min-h-0 flex-1 flex-col justify-center gap-5">
+                        <div class="flex items-start gap-5">
+                            <div class="s6-gemma-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" role="img">
+                                    <defs>
+                                        <linearGradient id="s6-gemma-fill" x1="0%" y1="0%" x2="100%" y2="100%">
+                                            <stop offset="0%" stop-color="#4285f4"/>
+                                            <stop offset="35%" stop-color="#a78bfa"/>
+                                            <stop offset="70%" stop-color="#22d3ee"/>
+                                            <stop offset="100%" stop-color="#34a853"/>
+                                        </linearGradient>
+                                    </defs>
+                                    <path fill="url(#s6-gemma-fill)" d="M12 2 20.5 7v10L12 22 3.5 17V7L12 2z" opacity="0.95"/>
+                                    <path fill="rgba(255,255,255,0.22)" d="M12 7.5 17 10.5v4L12 17.5 7 14.5v-4l5-3z"/>
+                                </svg>
+                            </div>
+                            <div class="min-w-0 flex-1 space-y-3 text-left">
+                                <p class="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">Exemplo</p>
+                                <h3 class="text-2xl font-bold leading-tight tracking-tight text-white">Gemma 4 <span class="text-base font-semibold text-slate-500">(Google)</span></h3>
+                                <p class="text-sm leading-relaxed text-slate-400">Um modelo desse tipo pode rodar perto do dado, com mais controle sobre privacidade e uso.</p>
+                                <p class="text-xs leading-relaxed text-slate-500">Bom para busca interna, classificação e assistentes locais.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 10 (deck): APIs — narrativa curta (pacote vs token vs FTE) -->
+        <section class="slide flex min-h-0 flex-col" id="s8">
+            <h2 class="title-accent shrink-0">O Custo da Tokenização</h2>
+            <p class="s8-tagline mt-2 shrink-0 text-slate-400">
+                A cobrança segue <strong class="font-semibold text-white">tokens</strong> (entrada e saída), não a “ideia” do pedido. Quando o plano deixa de ser por <strong>pedido</strong>, os custos mudam de escala.
+            </p>
+            <div class="s8-flow mt-4 min-h-0 flex-1">
+                <div class="s8-compare-row">
+                    <div class="glass s8-card border border-white/[0.1]">
+                        <span class="s8-step">Pacote por pedido · exemplo</span>
+                        <p class="s8-fig text-indigo-200">
+                            20~50<span class="text-slate-100"> USD</span><span class="s8-fig-unit">/ mês · ~500 pedidos</span>
+                        </p>
+                        <p class="s8-card-note">Dentro do limite, o custo do pacote é <strong class="text-white">fixo</strong> — mesmo com pedidos enormes em tokens.</p>
+                    </div>
+                    <div class="s8-arrow" aria-hidden="true">→</div>
+                    <div class="glass s8-card border border-cyan-500/25 shadow-[0_0_40px_-12px_rgba(34,211,238,0.35)]">
+                        <span class="s8-step">Mesmo usuário · por token · exemplo</span>
+                        <p class="s8-fig text-cyan-200">
+                            1.000~5.000<span class="text-slate-100"> USD</span><span class="s8-fig-unit">/ mês</span>
+                        </p>
+                        <p class="s8-card-note">Uso intensivo com modelos caros e contexto longo.</p>
+                    </div>
+                </div>
+                <div class="s8-payoff">
+                    <p class="s8-payoff-lead">Uma conta de uso elevado pode custar <span class="text-cyan-200">mais por mês</span> do que <span class="text-white">um desenvolvedor em tempo integral</span>.</p>
+                    <p class="s8-payoff-sub">
+                        Referência ilustrativa: muitos mercados colocam um FTE de engenharia entre <strong class="text-slate-100">~4k e ~7k USD/mês</strong> em custo total aproximado. Só em API, <strong class="text-slate-100">~1k–3,5k/mês</strong> já é linha de despesa <strong class="text-slate-100">comparável a uma fatia séria</strong> dessa folha; <strong class="text-slate-100">&gt;5k/mês</strong> por conta intensiva <strong class="text-slate-100">entra em choque direto</strong> com esse patamar — e isso sem somar equipe nem vários ambientes.
+                    </p>
+                </div>
+                <p class="s8-disclaimer">Números de exemplo: não são cotações e variam com fornecedor, país, contrato e uso real.</p>
+            </div>
+        </section>
+
+        <!-- Slide 13: O Fracasso de Engenharia -->
+        <section class="slide flex min-h-0 flex-col" id="s8a">
+            <h2 class="title-accent shrink-0 text-rose-400">Fracasso de Engenharia</h2>
+            <div class="flex flex-col items-center justify-center h-full max-w-5xl mx-auto w-full">
+                <div class="glass w-full p-16 text-center border-rose-500/20 bg-rose-500/5 rounded-3xl relative overflow-hidden">
+                    <div class="absolute -top-32 -right-32 w-64 h-64 bg-rose-500/10 rounded-full blur-3xl"></div>
+                    <div class="absolute -bottom-32 -left-32 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl"></div>
+                    <p class="text-4xl font-light leading-relaxed text-slate-200 relative z-10">
+                        "Se você desenha um sistema que gasta <strong class="text-rose-400 font-bold whitespace-nowrap">10 dólares</strong> em tokens para processar um ticket de suporte de <strong class="text-emerald-400 font-bold whitespace-nowrap">1 dólar</strong>, sua solução é um <strong class="text-rose-500 font-bold border-b-2 border-rose-500/50 pb-1">fracasso de engenharia</strong>."
+                    </p>
+                    <div class="h-px w-48 bg-gradient-to-r from-transparent via-rose-500/30 to-transparent mx-auto my-12 relative z-10"></div>
+                    <p class="text-2xl font-mono text-slate-400 relative z-10">
+                        > Vamos aprender a economizar contexto e usar <span class="text-indigo-400 font-bold">SLMs (Small Language Models)</span> onde a inteligência bruta não é necessária.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 14: Layoffs -->
+        <section class="slide flex min-h-0 flex-col" id="s8b">
+            <h2 class="title-accent shrink-0">Layoffs vs. O Retorno dos Desenvolvedores</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 h-full mt-4 min-h-0 items-center gap-12">
+                <div class="flex flex-col gap-8">
+                    <p class="text-2xl text-slate-300 leading-relaxed">
+                        Ouvimos muito sobre demissões em massa. A verdade?
+                    </p>
+                    <div class="glass p-8 border-indigo-500/20 bg-indigo-500/5 border-l-4 border-l-indigo-500 transform hover:translate-x-2 transition-transform duration-300">
+                        <p class="text-2xl font-light text-white leading-tight">
+                            A IA substituiu quem era apenas um <span class="text-rose-400 line-through decoration-rose-500/50">'tradutor de requisitos em código'</span>.
+                        </p>
+                    </div>
+                    <p class="text-2xl text-slate-300 leading-relaxed">
+                        O mercado está recontratando agora o <strong class="text-emerald-400">Engenheiro de Soluções</strong>. Aquele que entende o problema e usa a IA como um compilador de alta velocidade.
+                    </p>
+                    <p class="text-3xl font-bold text-indigo-400 mt-4 border-t border-indigo-500/20 pt-6">
+                        O dev de hoje é um maestro, não um digitador.
+                    </p>
+                </div>
+                <div class="flex items-center justify-center relative">
+                    <div class="absolute inset-0 bg-indigo-500/5 blur-3xl rounded-full"></div>
+                    <img src="IMG_2694.jpeg" alt="Meme LLM Costs" class="rounded-xl border border-white/10 shadow-2xl shadow-indigo-500/20 max-h-[70vh] object-contain relative z-10 transform rotate-2 hover:rotate-0 transition-transform duration-500">
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 10: Triângulo de equilíbrio (↑↓ cenários · ←→ slides) -->
+        <section class="slide" id="s10">
+            <h2 class="title-accent mb-2 shrink-0">O Equilíbrio Necessário</h2>
+            <div class="eq-interactive flex min-h-0 flex-1 flex-col items-center justify-center overflow-visible">
+                <!-- Hint dentro do stage (abaixo do quadrado): mesmo backdrop-root do balão — backdrop-filter desfoca este texto -->
+                <div id="eqStage" class="eq-stage relative mx-auto w-full max-w-[min(96vw,920px)] select-none" role="group" aria-label="Triângulo com três pilares — custo, privacidade e desempenho. Comece pelo estado vazio; depois as setas exploram cada combinação e o centro. Instruções abaixo do gráfico.">
+                    <svg class="eq-svg block w-full" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="eqTriStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#6366f1"/>
+                                <stop offset="50%" stop-color="#22d3ee"/>
+                                <stop offset="100%" stop-color="#a78bfa"/>
+                            </linearGradient>
+                            <linearGradient id="eqOrbit" x1="0%" y1="100%" x2="100%" y2="0%">
+                                <stop offset="0%" stop-color="#22d3ee"/>
+                                <stop offset="100%" stop-color="#c4b5fd"/>
+                            </linearGradient>
+                            <filter id="eqGlowF" x="-50%" y="-50%" width="200%" height="200%">
+                                <feGaussianBlur in="SourceGraphic" stdDeviation="1.2" result="b"/>
+                                <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+                            </filter>
+                        </defs>
+                        <!-- Triângulo equilátero centrado no viewBox: lado 72, meio vertical y=50 → topo 50−18√3, base 50+18√3 -->
+                        <polygon class="eq-tri-bg" fill="rgba(99,102,241,0.08)" stroke="rgba(255,255,255,0.06)" stroke-width="1.05" points="50,18.8231 14,81.1769 86,81.1769"/>
+                        <polygon class="eq-orbit-line" fill="none" stroke="url(#eqOrbit)" stroke-width="3.15" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="10 14" points="50,18.8231 14,81.1769 86,81.1769"/>
+                        <polygon class="eq-tri-outline" fill="none" stroke="url(#eqTriStroke)" stroke-width="1.65" points="50,18.8231 14,81.1769 86,81.1769"/>
+                        <g id="eqPulseG" transform="translate(66.56,47.5059)">
+                            <circle class="eq-pulse" r="6.25" fill="#22d3ee" filter="url(#eqGlowF)" opacity="0.95"/>
+                        </g>
+                    </svg>
+                    <span class="eq-lbl eq-lbl--cost absolute left-1/2 top-[18.8%] -translate-x-1/2 rounded-lg border border-indigo-500/50 bg-slate-950/90 px-3 py-1.5 text-xs sm:text-sm font-bold uppercase tracking-wide text-indigo-300 shadow-lg transition duration-500">Custo</span>
+                    <span class="eq-lbl eq-lbl--priv absolute bottom-[18.5%] left-[4%] rounded-lg border border-emerald-500/50 bg-slate-950/90 px-3 py-1.5 text-xs sm:text-sm font-bold uppercase tracking-wide text-emerald-300 shadow-lg transition duration-500">Privacidade</span>
+                    <span class="eq-lbl eq-lbl--perf absolute bottom-[18.5%] right-[4%] rounded-lg border border-violet-500/50 bg-slate-950/90 px-3 py-1.5 text-xs sm:text-sm font-bold uppercase tracking-wide text-violet-300 shadow-lg transition duration-500">Desempenho</span>
+                    <span id="eqCaption" class="eq-caption" aria-live="polite">
+                        <span class="eq-caption__in"></span>
+                        <span class="eq-caption__out"></span>
+                    </span>
+                </div>
+            </div>
+            <p class="eq-hint uppercase">Espaço parar avançar · Backspace para voltar</p>
+        </section>
+
+        <!-- Slide 13: Agentic workflows -->
+        <section class="slide" id="s16">
+            <h2 class="title-accent">Agentic Workflows</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8 h-full items-center max-w-7xl mx-auto w-full pt-8">
+                <div class="glass flex flex-col items-center text-center p-12 border-indigo-500/20 bg-indigo-500/5 hover:bg-indigo-500/10 transition-colors duration-300 rounded-3xl h-full max-h-[28rem] justify-center">
+                    <span class="text-6xl font-black text-indigo-500/30 mb-6">01</span>
+                    <h4 class="text-3xl font-bold text-white mb-4">Planejar</h4>
+                    <p class="text-xl leading-relaxed text-slate-400">Decompor a tarefa, definir critérios e decidir quais dados e ferramentas entram no fluxo.</p>
+                </div>
+                <div class="glass flex flex-col items-center text-center p-12 border-cyan-500/30 bg-cyan-500/5 hover:bg-cyan-500/10 transition-colors duration-300 rounded-3xl h-full max-h-[28rem] justify-center relative transform md:-translate-y-8 shadow-2xl shadow-cyan-500/10">
+                    <span class="text-6xl font-black text-cyan-500/30 mb-6">02</span>
+                    <h4 class="text-3xl font-bold text-white mb-4">Executar</h4>
+                    <p class="text-xl leading-relaxed text-slate-400">Rodar código, consultar APIs, navegar, buscar contexto e produzir artefatos intermediários.</p>
+                </div>
+                <div class="glass flex flex-col items-center text-center p-12 border-emerald-500/20 bg-emerald-500/5 hover:bg-emerald-500/10 transition-colors duration-300 rounded-3xl h-full max-h-[28rem] justify-center">
+                    <span class="text-6xl font-black text-emerald-500/30 mb-6">03</span>
+                    <h4 class="text-3xl font-bold text-white mb-4">Validar</h4>
+                    <p class="text-xl leading-relaxed text-slate-400">Conferir resultado, medir erro, revisar hipótese e decidir se o fluxo encerra ou itera.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 14: Demo A — PIC16F877A (assembly + fluxograma) -->
+        <section class="slide" id="s12">
+            <h2 class="title-accent shrink-0">Demo: Assembly PIC16F877A</h2>
+            <div class="grid-2 s12-grid mt-4 min-h-0 flex-1 items-stretch gap-6">
+                <div class="s12-code-card bg-black/90 rounded-2xl border border-slate-800 p-5 shadow-inner sm:p-6">
+                    <span class="mb-3 block shrink-0 font-mono text-xs font-bold uppercase tracking-wider text-emerald-400">summe_pic.asm · PIC16F877A</span>
+                    <div id="s12CodeScroll" class="s12-code-scroll">
+                        <pre id="s12AssemblyPre" class="text-left font-mono text-slate-300"><code>#include &lt;p16f877a.inc&gt;
+
+CBLOCK 0x20
+    WERT1
+    WERT2
+    ERGEBNIS
+ENDC
+
+ORG 0x00
+    GOTO ANFANG
+
+ANFANG:
+    BSF STATUS, RP0
+    MOVLW 0xFF
+    MOVWF TRISB
+    CLRF TRISA
+    BCF STATUS, RP0
+
+HAUPTSCHLEIFE:
+    MOVF PORTB, W
+    MOVWF WERT1
+    MOVLW D'5'
+    MOVWF WERT2
+    MOVF WERT1, W
+    ADDWF WERT2, W
+    MOVWF ERGEBNIS
+    MOVF ERGEBNIS, W
+    MOVWF PORTA
+    GOTO HAUPTSCHLEIFE
+
+END</code></pre>
+                    </div>
+                </div>
+                <div class="glass flex min-h-0 flex-col border border-indigo-500/15 p-4 sm:p-6">
+                    <h3 class="mb-4 shrink-0 text-center text-xs font-bold uppercase tracking-widest text-indigo-300">Leitura útil do legado</h3>
+                    <p class="mb-4 text-sm leading-relaxed text-slate-400">
+                        Em muita planta industrial, o problema não é escrever do zero. É entender rápido um código antigo, com pouca documentação, para conseguir manter ou adaptar o processo.
+                    </p>
+                    <div class="s12-flow-wrap min-h-0 flex-1">
+                        <svg class="s12-flow-svg" viewBox="0 0 320 400" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Essência: ler entrada, segundo valor, somar e escrever na saída, em ciclo">
+                            <defs>
+                                <marker id="s12-arrow" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+                                    <polygon points="0 0, 12 6, 0 12" fill="#94a3b8"/>
+                                </marker>
+                                <linearGradient id="s12-box" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stop-color="rgba(99,102,241,0.28)"/>
+                                    <stop offset="100%" stop-color="rgba(15,23,42,0.92)"/>
+                                </linearGradient>
+                            </defs>
+                            <g font-family="Roboto, system-ui, sans-serif" fill="#e2e8f0" text-anchor="middle">
+                                <!-- Coluna central + faixa à direita para o laço -->
+                                <rect x="28" y="32" width="220" height="72" rx="12" fill="url(#s12-box)" stroke="rgba(129,140,248,0.55)" stroke-width="1.5"/>
+                                <text x="138" y="76" font-size="12.5" font-weight="700">Lê a entrada e registra o valor</text>
+                                <line x1="138" y1="104" x2="138" y2="128" stroke="#94a3b8" stroke-width="2.75" stroke-linecap="round" marker-end="url(#s12-arrow)"/>
+                                <rect x="28" y="128" width="220" height="72" rx="12" fill="url(#s12-box)" stroke="rgba(52,211,153,0.5)" stroke-width="1.5"/>
+                                <text x="138" y="172" font-size="12.5" font-weight="700">Registra a segunda parcela (valor fixo)</text>
+                                <line x1="138" y1="200" x2="138" y2="224" stroke="#94a3b8" stroke-width="2.75" stroke-linecap="round" marker-end="url(#s12-arrow)"/>
+                                <rect x="28" y="224" width="220" height="72" rx="12" fill="url(#s12-box)" stroke="rgba(167,139,250,0.55)" stroke-width="1.5"/>
+                                <text x="138" y="268" font-size="12.5" font-weight="700">Soma as duas e manda para a saída</text>
+                                <!-- Laço: rail à direita (fora dos blocos) e entrada pelo topo do 1.º bloco -->
+                                <path
+                                    d="M 248 260 L 300 260 L 300 16 L 138 16 L 138 32"
+                                    fill="none"
+                                    stroke="#94a3b8"
+                                    stroke-width="2.5"
+                                    stroke-linejoin="round"
+                                    stroke-linecap="round"
+                                    marker-end="url(#s12-arrow)"
+                                />
+                            </g>
+                        </svg>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 13: Demo B — IA agêntica (simulador estatístico) -->
+        <section class="slide flex flex-col" id="s13">
+            <h2 class="title-accent shrink-0">Demo: IA agêntica — simulador estatístico</h2>
+            
+            <div class="relative mt-4 min-h-0 flex-1 w-full" id="s13Carousel">
+                
+                <!-- Phase 0: Intro -->
+                <div class="s13-slide absolute inset-0 flex flex-col items-center justify-center transition-opacity duration-500 opacity-100 z-10">
+                    <div class="glass max-w-4xl p-10 space-y-8 text-center border-white/[0.08]">
+                        <p class="text-3xl leading-relaxed text-slate-300">
+                            Para ilustrar <strong class="text-white">IA agêntica</strong>, usamos um <strong class="text-white">simulador de estatística</strong>.
+                        </p>
+                        <p class="text-2xl leading-relaxed text-slate-400">
+                            Ao contrário de uma IA linear, o agente <strong class="text-white">não só calcula</strong>: avalia a qualidade da análise e decide se precisa de <strong class="text-white">ferramentas extra</strong> ou <strong class="text-white">correções</strong>.
+                        </p>
+                        <div class="inline-block mt-8 rounded-xl bg-indigo-500/10 border border-indigo-500/30 p-6">
+                            <p class="text-xl text-indigo-300 font-medium">Tarefa: Analisar amostra [12, 13, 14, 14, 15, 16, 18, 22, 55] e validar normalidade</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Phase 1: Planejamento -->
+                <div class="s13-slide absolute inset-0 flex flex-col items-center justify-center transition-opacity duration-500 opacity-0 z-0 pointer-events-none">
+                    <div class="glass max-w-5xl w-full p-10 flex flex-col gap-8 border-cyan-500/20">
+                        <div class="flex items-center gap-4">
+                            <span class="rounded bg-cyan-500/90 px-3 py-1 text-sm font-bold uppercase tracking-widest text-slate-950">01 · Planejamento</span>
+                        </div>
+                        <p class="text-2xl font-mono text-slate-300">
+                            > Decomposição: medidas centrais, histograma e teste de normalidade (ex.: Shapiro-Wilk).
+                        </p>
+                        <div id="statAgentVizBody1" class="rounded-xl border border-cyan-500/25 bg-slate-950/80 p-8 text-slate-300 shadow-inner ring-1 ring-cyan-500/10 text-xl" aria-live="polite"></div>
+                    </div>
+                </div>
+
+                <!-- Phase 2: Ferramentas -->
+                <div class="s13-slide absolute inset-0 flex flex-col items-center justify-center transition-opacity duration-500 opacity-0 z-0 pointer-events-none">
+                    <div class="glass max-w-5xl w-full p-10 flex flex-col gap-8 border-emerald-500/20">
+                        <div class="flex items-center gap-4">
+                            <span class="rounded bg-emerald-500/90 px-3 py-1 text-sm font-bold uppercase tracking-widest text-slate-950">02 · Ferramentas</span>
+                        </div>
+                        <p class="text-2xl font-mono text-slate-300">
+                            > Execução via biblioteca (NumPy / SciPy)... 
+                            <br>μ = <span id="statAgentStep2Mean" class="text-emerald-300">—</span> · mediana = <span id="statAgentStep2Med" class="text-emerald-300">—</span> · s = <span id="statAgentStep2Std" class="text-emerald-300">—</span>
+                        </p>
+                        <div id="statAgentVizBody2" class="rounded-xl border border-emerald-500/25 bg-slate-950/80 p-8 text-slate-300 shadow-inner text-xl" aria-live="polite"></div>
+                        <div class="mt-4 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-6">
+                            <p class="text-lg font-bold uppercase tracking-wider text-indigo-300 mb-2">Caixa de ferramentas</p>
+                            <p class="text-xl leading-relaxed text-slate-400">
+                                O modelo não “faz conta de cabeça”: escolhe <strong class="text-slate-300">código</strong> para precisão numérica e valida o resultado.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Phase 3: Crítica -->
+                <div class="s13-slide absolute inset-0 flex flex-col items-center justify-center transition-opacity duration-500 opacity-0 z-0 pointer-events-none">
+                    <div class="glass max-w-5xl w-full p-10 flex flex-col gap-8 border-amber-500/20">
+                        <div class="flex items-center gap-4">
+                            <span class="rounded bg-amber-500/90 px-3 py-1 text-sm font-bold uppercase tracking-widest text-slate-950">03 · Crítica</span>
+                        </div>
+                        <p class="text-2xl font-mono text-slate-300">
+                            > Histograma com cauda longa; teste de normalidade falha (p &lt; 0,05). A análise "distribuição normal" seria inconclusiva.
+                        </p>
+                        <div id="statAgentVizBody3" class="rounded-xl border border-amber-500/30 bg-slate-950/80 p-8 text-slate-300 shadow-inner text-xl" aria-live="polite"></div>
+                        <div class="mt-4 rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-6">
+                            <p class="text-lg font-bold uppercase tracking-wider text-cyan-300 mb-2">Ponto de reflexão</p>
+                            <p class="text-xl leading-relaxed text-slate-400">
+                                Uma IA comum devolve números; o <strong class="text-slate-300">agente</strong> nota o problema e <strong class="text-slate-300">interrompe para decidir</strong> se avisa ou ajusta o método.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Phase 4: Interpretação -->
+                <div class="s13-slide absolute inset-0 flex flex-col items-center justify-center transition-opacity duration-500 opacity-0 z-0 pointer-events-none">
+                    <div class="glass max-w-5xl w-full p-10 flex flex-col gap-8 border-violet-500/20">
+                        <div class="flex items-center gap-4">
+                            <span class="rounded bg-violet-500/90 px-3 py-1 text-sm font-bold uppercase tracking-widest text-slate-950">04 · Interpretação</span>
+                        </div>
+                        <p class="text-2xl font-mono text-slate-300">
+                            > Média afastada da mediana → assimetria; não basta entregar só tabelas frias.
+                        </p>
+                        <div id="statAgentVizBody4" class="rounded-xl border border-violet-500/25 bg-slate-950/80 p-8 text-slate-300 shadow-inner text-xl" aria-live="polite"></div>
+                    </div>
+                </div>
+
+                <!-- Phase 5: Entrega -->
+                <div class="s13-slide absolute inset-0 flex flex-col items-center justify-center transition-opacity duration-500 opacity-0 z-0 pointer-events-none">
+                    <div class="glass max-w-5xl w-full p-10 flex flex-col gap-8 border-emerald-500/20">
+                        <div class="flex items-center gap-4">
+                            <span class="rounded bg-emerald-500/90 px-3 py-1 text-sm font-bold uppercase tracking-widest text-slate-950">05 · Entrega</span>
+                        </div>
+                        <p class="text-2xl font-mono text-slate-300">
+                            > Nota sobre assimetria + relatório visual completo (dashboard final).
+                        </p>
+                        <div id="statAgentVizBody5" class="rounded-xl border border-emerald-500/30 bg-slate-950/80 p-8 text-slate-300 shadow-inner text-xl" aria-live="polite"></div>
+                        <p class="mt-4 text-xl text-slate-400 leading-relaxed border-l-4 border-slate-600 pl-6">
+                            Em suma: agêntica é mais <strong class="text-slate-300">processo de decisão</strong> do que só geração de texto. Mostrar o erro detectado e corrigido é a verdadeira demonstração.
+                        </p>
+                    </div>
+                </div>
+
+            </div>
+            <!-- Indicator for carousel -->
+            <div class="flex justify-center gap-4 mt-2 pb-6 shrink-0">
+                <div class="s13-dot w-3 h-3 rounded-full bg-white transition-colors duration-300"></div>
+                <div class="s13-dot w-3 h-3 rounded-full bg-white/20 transition-colors duration-300"></div>
+                <div class="s13-dot w-3 h-3 rounded-full bg-white/20 transition-colors duration-300"></div>
+                <div class="s13-dot w-3 h-3 rounded-full bg-white/20 transition-colors duration-300"></div>
+                <div class="s13-dot w-3 h-3 rounded-full bg-white/20 transition-colors duration-300"></div>
+                <div class="s13-dot w-3 h-3 rounded-full bg-white/20 transition-colors duration-300"></div>
+            </div>
+        </section>
+
+        <!-- Slide 15: Demo C: Essa Apresentação -->
+        <section class="slide" id="s14">
+            <h2 class="title-accent">Demo: Essa Apresentação</h2>
+            <div class="flex flex-col items-center justify-center h-full max-w-6xl mx-auto w-full">
+                <div class="glass w-full text-center p-12 border-indigo-500/20 bg-indigo-500/5 rounded-3xl">
+                    <p class="text-indigo-400 font-mono mb-8 text-sm italic">"Metalinguagem": Como esta apresentação foi codificada por agentes autônomos raciocinando, corrigindo erros e utilizando ferramentas em tempo real.</p>
+                    <div class="flex gap-8 justify-center items-center">
+                        <!-- Imagens ilustrativas do raciocínio da IA (arquivos devem ser colocados na pasta) -->
+                        <img src="media__1778116068101.png" alt="Raciocínio da IA" class="rounded-xl border border-white/10 shadow-2xl shadow-indigo-500/20 w-1/2 object-cover transform -rotate-1 hover:rotate-0 transition-transform duration-500 hover:scale-105">
+                        <img src="media__1778115651581.png" alt="Correção de código" class="rounded-xl border border-white/10 shadow-2xl shadow-emerald-500/20 w-1/2 object-cover transform rotate-1 hover:rotate-0 transition-transform duration-500 hover:scale-105">
+                    </div>
+                </div>
+            </div>
+        </section>
+
+
+        <!-- Slide 19: Dicas -->
+        <section class="slide" id="s18">
+            <h2 class="title-accent shrink-0">Conselhos Práticos</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-12 h-full items-center max-w-7xl mx-auto px-4">
+                <div class="glass group text-center p-12 border-indigo-500/20 hover:border-indigo-400 hover:bg-indigo-500/5 transition-all duration-500 flex flex-col items-center justify-center h-[620px] rounded-3xl shadow-2xl">
+                    <div class="w-24 h-24 mb-10 flex items-center justify-center bg-indigo-500/10 rounded-2xl group-hover:scale-110 transition-transform">
+                        <i class="fa-solid fa-code-merge text-6xl text-indigo-500"></i>
+                    </div>
+                    <h4 class="text-4xl font-bold text-white mb-6">Aprenda a integrar</h4>
+                    <p class="text-xl text-slate-400 leading-relaxed">Prompt ajuda, mas valor recorrente aparece quando a IA entra em <span class="text-indigo-400 font-bold">sistema, dado e processo</span>.</p>
+                </div>
+                <div class="glass group text-center p-12 border-emerald-500/20 hover:border-emerald-400 hover:bg-emerald-500/5 transition-all duration-500 flex flex-col items-center justify-center h-[620px] rounded-3xl shadow-2xl md:translate-y-8">
+                    <div class="w-24 h-24 mb-10 flex items-center justify-center bg-emerald-500/10 rounded-2xl group-hover:scale-110 transition-transform">
+                        <i class="fa-solid fa-box text-6xl text-emerald-500"></i>
+                    </div>
+                    <h4 class="text-4xl font-bold text-white mb-6">Teste o local</h4>
+                    <p class="text-xl text-slate-400 leading-relaxed">Entenda o que roda na sua máquina. <span class="text-emerald-400 font-bold">Privacidade e latência</span> justificam modelos locais.</p>
+                </div>
+                <div class="glass group text-center p-12 border-violet-500/20 hover:border-violet-400 hover:bg-violet-500/5 transition-all duration-500 flex flex-col items-center justify-center h-[620px] rounded-3xl shadow-2xl">
+                    <div class="w-24 h-24 mb-10 flex items-center justify-center bg-violet-500/10 rounded-2xl group-hover:scale-110 transition-transform">
+                        <i class="fa-solid fa-brain text-6xl text-violet-500"></i>
+                    </div>
+                    <h4 class="text-4xl font-bold text-white mb-6">Segure o fundamento</h4>
+                    <p class="text-xl text-slate-400 leading-relaxed">Estatística e lógica continuam sendo o filtro para usar IA com <span class="text-violet-400 font-bold">critério técnico</span>.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 20: Conclusão -->
+        <section class="slide" id="s19">
+            <div class="flex flex-col items-center justify-center h-full text-center">
+                <div class="glass p-16 max-w-4xl border-2 border-indigo-600/40 shadow-2xl relative">
+                    <h2 class="text-4xl italic font-medium leading-relaxed mb-12">"IA não substitui critério de engenharia. Ela desloca esforço operacional e abre mais espaço para análise, projeto e validação."</h2>
+                </div>
+            </div>
+        </section>
+
+        <!-- Slide 21: Q&A -->
+        <section class="slide slide--light" id="s20">
+            <div class="flex flex-col items-center justify-center h-full text-center">
+                <h1 class="retro-qa-title">Q&amp;A</h1>
+            </div>
+        </section>
+
+        <!-- Slide 21: Encerramento (contatos) -->
+        <section class="slide" id="s21">
+            <div class="flex flex-col items-center justify-center h-full text-center">
+                <h2 class="text-3xl font-black mb-12 uppercase tracking-[0.4em] text-slate-200">Gabriel Peregrino</h2>
+                <div class="glass p-12 flex flex-col items-start gap-6 border-indigo-500/30">
+                    <p class="flex items-center gap-6 text-xl"><i class="fa-brands fa-linkedin text-indigo-500"></i> linkedin.com/in/gtperegrino</p>
+                </div>
+                <p class="mt-16 text-slate-700 text-[10px] uppercase tracking-widest">AB-Inbev BEES | 2026</p>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        // --- Navegação ---
+        let currentIdx = 1;
+        const total = 23;
+        const progressBar = document.getElementById('progressBar');
+        const slideNum = document.getElementById('slideNum');
+
+        function clearSlideTransitionClasses() {
+            document.getElementById('s1')?.classList.remove('is-leaving', 'is-entering-hero');
+            document.getElementById('s2')?.classList.remove('is-leaving-bio', 'is-entering-bio');
+        }
+
+        /** API exposta após initStatAgentSlide — teclado (setas) no slide 13. */
+        window.__statAgent13 = null;
+
+        function initStatAgentSlide() {
+            const carousel = document.getElementById('s13Carousel');
+            if (!carousel || carousel.dataset.bound === '1') return;
+            carousel.dataset.bound = '1';
+
+            const sample = [12, 13, 14, 14, 15, 16, 18, 22, 55];
+            const n = sample.length;
+            const sum = sample.reduce((a, b) => a + b, 0);
+            const mean = sum / n;
+            const sorted = [...sample].sort((a, b) => a - b);
+            const mid = Math.floor(n / 2);
+            const median = n % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+            const varSample =
+                sample.reduce((acc, x) => acc + (x - mean) * (x - mean), 0) / (n - 1);
+            const std = Math.sqrt(varSample);
+            const fmt = (x) =>
+                x.toLocaleString('pt-BR', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                });
+            const diffMeanMed = mean - median;
+            const shapiroW = 0.847;
+            const shapiroP = 0.019;
+
+            const binDefs = [
+                { lo: 12, hi: 20, label: '12–20' },
+                { lo: 20, hi: 28, label: '20–28' },
+                { lo: 28, hi: 36, label: '28–36' },
+                { lo: 36, hi: 44, label: '36–44' },
+                { lo: 44, hi: 52, label: '44–52' },
+                { lo: 52, hi: 61, label: '52–60' },
+            ];
+            const bins = binDefs.map(({ lo, hi, label }) => ({
+                label,
+                count: sample.filter((x) => x >= lo && x < hi).length,
+            }));
+            const maxBin = Math.max(1, ...bins.map((b) => b.count));
+
+            const elMean = document.getElementById('statAgentStep2Mean');
+            const elMed = document.getElementById('statAgentStep2Med');
+            const elStd = document.getElementById('statAgentStep2Std');
+            if (elMean) elMean.textContent = fmt(mean);
+            if (elMed) elMed.textContent = fmt(median);
+            if (elStd) elStd.textContent = fmt(std);
+
+            function histSvg() {
+                const maxH = 120;
+                const bw = 50;
+                const gap = 10;
+                const w = bins.length * (bw + gap) + gap;
+                const h = maxH + 40;
+                let rects = '';
+                bins.forEach((bin, i) => {
+                    const height = (bin.count / maxBin) * maxH;
+                    const x = gap + i * (bw + gap);
+                    const y = 20 + maxH - height;
+                    rects += `<rect class="s13-hist-bar" x="${x}" y="${y}" width="${bw}" height="${Math.max(
+                        height,
+                        bin.count > 0 ? 5 : 2
+                    )}" rx="4" fill="#22d3ee" opacity="0.88"/>`;
+                    rects += `<text x="${x + bw / 2}" y="${h - 5}" text-anchor="middle" fill="#64748b" font-size="14">${bin.label}</text>`;
+                    rects += `<text x="${x + bw / 2}" y="${y - 5}" text-anchor="middle" fill="#f1f5f9" font-size="16" font-weight="bold">${bin.count}</text>`;
+                });
+                return `<svg viewBox="0 0 ${w} ${h}" width="100%" class="max-h-[14rem] mx-auto" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${rects}</svg>`;
+            }
+
+            const tagsHtml = sample
+                .map((v) =>
+                    v >= 40
+                        ? `<span class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/50 font-mono text-xl shadow-[0_0_15px_rgba(244,63,94,0.3)]">${v}</span>`
+                        : `<span class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-slate-800 text-slate-300 border border-slate-600 font-mono text-xl">${v}</span>`
+                )
+                .join(' ');
+
+            function htmlForSlot(slot) {
+                if (slot === 1) {
+                    return (
+                        '<p class="mb-4 text-lg font-bold uppercase tracking-wider text-cyan-400">Amostra observada</p>' +
+                        '<div class="mb-6 leading-relaxed flex flex-wrap gap-3">' +
+                        tagsHtml +
+                        '</div>' +
+                        '<p class="mb-2 text-sm uppercase tracking-wide text-slate-500">Plano do agente</p>' +
+                        '<ul class="mb-0 list-inside list-disc text-xl text-slate-400 space-y-2">' +
+                        '<li>Medidas: <span class="text-slate-300">n, ∑x, μ, mediana, s</span> (amostral)</li>' +
+                        '<li>Visual: <span class="text-slate-300">histograma</span> por faixas</li>' +
+                        '<li>Teste: <span class="text-slate-300">Shapiro–Wilk</span> (α = 0,05)</li>' +
+                        '</ul>'
+                    );
+                }
+                if (slot === 2) {
+                    return (
+                        '<p class="mb-4 text-lg font-bold uppercase tracking-wider text-emerald-400">Saída NumPy / SciPy</p>' +
+                        '<pre class="whitespace-pre-wrap rounded-lg border border-white/[0.06] bg-black/40 p-4 text-2xl leading-relaxed text-slate-300">' +
+                        `n            = ${n}\n` +
+                        `sum(x)       = ${sum}\n` +
+                        `mean(x)      = ${fmt(mean)}\n` +
+                        `median(x)    = ${fmt(median)}\n` +
+                        `std(x, ddof=1) = ${fmt(std)}` +
+                        '</pre>'
+                    );
+                }
+                if (slot === 3) {
+                    return (
+                        '<p class="mb-4 text-lg font-bold uppercase tracking-wider text-amber-400">Histograma (contagens)</p>' +
+                        histSvg() +
+                        '<div class="mt-6 rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-xl leading-relaxed text-amber-100">' +
+                        '<strong>scipy.stats.shapiro</strong><br>' +
+                        `W = ${shapiroW.toFixed(3).replace('.', ',')} · p-valor = ${shapiroP
+                            .toFixed(3)
+                            .replace('.', ',')} &lt; 0,05 → <span class="text-amber-200">rejeita H₀</span> de normalidade` +
+                        '</div>'
+                    );
+                }
+                if (slot === 4) {
+                    return (
+                        '<p class="mb-4 text-lg font-bold uppercase tracking-wider text-violet-400">Interpretação numérica</p>' +
+                        '<p class="text-2xl leading-relaxed text-slate-300">' +
+                        `μ − mediana = <strong class="text-violet-200">${fmt(diffMeanMed)}</strong> → média puxada para a <strong class="text-violet-200">cauda direita</strong> (valores altos).` +
+                        '</p>' +
+                        '<p class="mt-4 text-xl text-slate-500">Conclusão operacional: não assumir distribuição normal para IC clássico sem ajuste ou aviso ao usuário.</p>'
+                    );
+                }
+                if (slot === 5) {
+                    return (
+                        '<p class="mb-4 text-lg font-bold uppercase tracking-wider text-emerald-400">Relatório (entrega)</p>' +
+                        '<div class="rounded-lg border border-emerald-500/25 bg-emerald-950/30 p-6 text-2xl leading-relaxed text-slate-200">' +
+                        '<strong class="text-emerald-300 block mb-4">Resumo executivo</strong>' +
+                        `<ul class="space-y-3">` +
+                        `<li>• Amostra n = ${n}: dispersão real (s = ${fmt(std)}).</li>` +
+                        `<li>• Normalidade: <span class="text-amber-200">não suportada</span> no nível de 5%.</li>` +
+                        `<li>• Recomendação: gráfico com nota de assimetria + considerar testes não paramétricos ou transformação.</li>` +
+                        `</ul>` +
+                        '</div>'
+                    );
+                }
+                return '';
+            }
+
+            function applyVizForAllSlots() {
+                for (let i = 1; i <= 5; i++) {
+                    const slot = document.getElementById('statAgentVizBody' + i);
+                    if (slot && !slot.innerHTML) {
+                        slot.innerHTML = htmlForSlot(i);
+                    }
+                }
+            }
+
+            applyVizForAllSlots();
+
+            const nSteps = 5;
+            let phase = 0;
+
+            function setSlidePhase(p) {
+                const slides = document.querySelectorAll('#s13Carousel .s13-slide');
+                slides.forEach((slide, i) => {
+                    if (i === p) {
+                        slide.classList.remove('opacity-0', 'pointer-events-none', 'z-0');
+                        slide.classList.add('opacity-100', 'z-10');
+                    } else {
+                        slide.classList.remove('opacity-100', 'z-10');
+                        slide.classList.add('opacity-0', 'pointer-events-none', 'z-0');
+                    }
+                });
+
+                const dots = document.querySelectorAll('#s13 .s13-dot');
+                dots.forEach((dot, i) => {
+                    if (i === p) {
+                        dot.classList.add('bg-white');
+                        dot.classList.remove('bg-white/20');
+                    } else {
+                        dot.classList.remove('bg-white');
+                        dot.classList.add('bg-white/20');
+                    }
+                });
+            }
+
+            function advanceOne() {
+                if (phase >= nSteps) {
+                    next();
+                    return;
+                }
+                phase++;
+                setSlidePhase(phase);
+            }
+
+            function rewindOne() {
+                if (phase <= 0) return;
+                phase--;
+                setSlidePhase(phase);
+            }
+
+            window.__statAgent13 = {
+                advance: advanceOne,
+                rewind: rewindOne,
+                getPhase: () => phase,
+                reset: () => {
+                    phase = 0;
+                    setSlidePhase(0);
+                },
+            };
+        }
+
+        function syncProgressChrome() {
+            progressBar.style.width = `${(currentIdx / total) * 100}%`;
+            slideNum.innerText = `${currentIdx} / ${total}`;
+
+            if (currentIdx === 15 && prevSlideIdx !== 15) {
+                eqStep = 0;
+                applyEquilibriumUI();
+            }
+            if (currentIdx === 17) scheduleFitS12AssemblyFont();
+            prevSlideIdx = currentIdx;
+        }
+
+        function update() {
+            clearSlideTransitionClasses();
+            document.querySelectorAll('.slide').forEach((s, i) => {
+                s.classList.toggle('active', (i + 1) === currentIdx);
+            });
+            if (currentIdx !== 18 && window.__statAgent13) {
+                window.__statAgent13.reset();
+            }
+            syncProgressChrome();
+        }
+
+        const DECK_TRANSITION_MS = 520;
+
+        const S12_ASM_FIT_MIN = 5;
+        const S12_ASM_FIT_MAX = 22;
+
+        function fitS12AssemblyFont() {
+            const slide = document.getElementById('s12');
+            if (!slide || !slide.classList.contains('active')) return;
+            const pre = document.getElementById('s12AssemblyPre');
+            const panel = document.getElementById('s12CodeScroll');
+            if (!pre || !panel) return;
+            if (panel.clientHeight < 10 || panel.clientWidth < 10) return;
+
+            let lo = S12_ASM_FIT_MIN;
+            let hi = S12_ASM_FIT_MAX;
+            pre.style.fontSize = hi + 'px';
+            if (
+                pre.scrollHeight <= panel.clientHeight + 1 &&
+                pre.scrollWidth <= panel.clientWidth + 1
+            ) {
+                return;
+            }
+            for (let i = 0; i < 32; i++) {
+                const mid = (lo + hi) / 2;
+                pre.style.fontSize = mid + 'px';
+                const ok =
+                    pre.scrollHeight <= panel.clientHeight + 1 &&
+                    pre.scrollWidth <= panel.clientWidth + 1;
+                if (ok) lo = mid;
+                else hi = mid;
+                if (hi - lo < 0.12) break;
+            }
+            pre.style.fontSize = lo + 'px';
+        }
+
+        function scheduleFitS12AssemblyFont() {
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    fitS12AssemblyFont();
+                    window.setTimeout(fitS12AssemblyFont, 80);
+                    window.setTimeout(fitS12AssemblyFont, DECK_TRANSITION_MS + 100);
+                });
+            });
+        }
+
+        /** Transição entre slides dentro da área (#deck; contêiner sem moldura). */
+        function beginDeckTransition(direction) {
+            const delta = direction === 'next' ? 1 : -1;
+            const oldIdx = currentIdx;
+            const newIdx = oldIdx + delta;
+            if (newIdx < 1 || newIdx > total) return false;
+
+            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                currentIdx = newIdx;
+                update();
+                return true;
+            }
+
+            slideTransitionLocked = true;
+            const slides = document.querySelectorAll('.slide');
+            const oldSlide = slides[oldIdx - 1];
+            const newSlide = slides[newIdx - 1];
+
+            currentIdx = newIdx;
+            document.querySelectorAll('.slide').forEach((s, i) => {
+                s.classList.toggle('active', (i + 1) === currentIdx);
+            });
+
+            const ex = direction === 'next' ? 'slide--exit-next' : 'slide--exit-prev';
+            const en = direction === 'next' ? 'slide--enter-next' : 'slide--enter-prev';
+            oldSlide.classList.add(ex);
+            newSlide.classList.add(en);
+
+            syncProgressChrome();
+
+            const finish = () => {
+                oldSlide.classList.remove('slide--exit-next', 'slide--exit-prev');
+                newSlide.classList.remove('slide--enter-next', 'slide--enter-prev');
+                slideTransitionLocked = false;
+                clearSlideTransitionClasses();
+            };
+
+            window.setTimeout(finish, DECK_TRANSITION_MS);
+            return true;
+        }
+
+        let slideTransitionLocked = false;
+
+        function transition1to2() {
+            if (slideTransitionLocked) return;
+            slideTransitionLocked = true;
+            const s1 = document.getElementById('s1');
+            const s2 = document.getElementById('s2');
+            const hero = s1.querySelector('.hero-stack');
+            let handedOff = false;
+
+            const goSlide2 = () => {
+                if (handedOff) return;
+                handedOff = true;
+                hero.removeEventListener('animationend', onHeroExit);
+                s1.classList.remove('is-leaving');
+                currentIdx = 2;
+                update();
+                s2.classList.add('is-entering-bio');
+                window.setTimeout(() => {
+                    s2.classList.remove('is-entering-bio');
+                    slideTransitionLocked = false;
+                }, 1300);
+            };
+
+            const onHeroExit = (e) => {
+                if (e.target === hero && e.animationName === 'heroStackExit') goSlide2();
+            };
+
+            s1.classList.add('is-leaving');
+            s1.classList.remove('active');
+            hero.addEventListener('animationend', onHeroExit);
+            window.setTimeout(() => {
+                if (s1.classList.contains('is-leaving')) goSlide2();
+            }, 720);
+        }
+
+        function transition2to1() {
+            if (slideTransitionLocked) return;
+            slideTransitionLocked = true;
+            const s1 = document.getElementById('s1');
+            const s2 = document.getElementById('s2');
+            const bioCard = s2.querySelector('.bio-card');
+            let handedOff = false;
+
+            const goSlide1 = () => {
+                if (handedOff) return;
+                handedOff = true;
+                bioCard.removeEventListener('animationend', onBioExit);
+                s2.classList.remove('is-leaving-bio');
+                currentIdx = 1;
+                update();
+                s1.classList.add('is-entering-hero');
+                window.setTimeout(() => {
+                    s1.classList.remove('is-entering-hero');
+                    slideTransitionLocked = false;
+                }, 1400);
+            };
+
+            const onBioExit = (e) => {
+                if (e.target === bioCard && e.animationName === 'bioCardOut') goSlide1();
+            };
+
+            s2.classList.add('is-leaving-bio');
+            s2.classList.remove('active');
+            bioCard.addEventListener('animationend', onBioExit);
+            window.setTimeout(() => {
+                if (s2.classList.contains('is-leaving-bio')) goSlide1();
+            }, 620);
+        }
+
+        function next() {
+            if (slideTransitionLocked) return;
+            if (currentIdx === 1) {
+                transition1to2();
+                return;
+            }
+            if (currentIdx < total) {
+                beginDeckTransition('next');
+            }
+        }
+
+        function prev() {
+            if (slideTransitionLocked) return;
+            if (currentIdx === 2) {
+                transition2to1();
+                return;
+            }
+            if (currentIdx > 1) {
+                beginDeckTransition('prev');
+            }
+        }
+
+        function triggerNext() {
+            if (slideTransitionLocked) return;
+            if (currentIdx === 15) {
+                if (eqStep >= EQ_DATA.length - 1) next();
+                else cycleEquilibriumStep();
+            } else if (currentIdx === 18 && window.__statAgent13) {
+                if (window.__statAgent13.getPhase() >= 5) next();
+                else window.__statAgent13.advance();
+            } else {
+                next();
+            }
+        }
+
+        function triggerPrev() {
+            if (slideTransitionLocked) return;
+            if (currentIdx === 15) {
+                if (eqStep <= 0) prev();
+                else cycleEquilibriumStepBack();
+            } else if (currentIdx === 18 && window.__statAgent13) {
+                if (window.__statAgent13.getPhase() <= 0) prev();
+                else window.__statAgent13.rewind();
+            } else {
+                prev();
+            }
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.target.closest('input') || e.target.closest('textarea')) return;
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ') {
+                if (e.key === ' ' && (currentIdx === 15 || currentIdx === 18)) {
+                   // Space always goes to next slide
+                   next();
+                } else {
+                   triggerNext();
+                }
+                e.preventDefault();
+            } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'Backspace') {
+                triggerPrev();
+                e.preventDefault();
+            }
+        });
+
+        window.addEventListener('click', (e) => {
+            // Ignora se clicar em elementos interativos
+            if (e.target.closest('input, button, a, .eq-interactive, #s13Carousel')) return;
+            
+            const x = e.clientX;
+            const w = window.innerWidth;
+            const threshold = w * 0.2; // 20% das bordas
+            
+            if (x < threshold) {
+                triggerPrev();
+            } else if (x > w - threshold) {
+                triggerNext();
+            }
+        });
+
+        /* Mesmo triângulo equilátero do SVG: lado 72, centrado verticalmente no viewBox (meio em y=50) */
+        const EQ_TRI_SIDE = 72;
+        const EQ_TRI_H = (EQ_TRI_SIDE * Math.sqrt(3)) / 2;
+        const EQ_Y_MID = 50;
+        const EQ_Y_TOP = EQ_Y_MID - EQ_TRI_H / 2;
+        const EQ_Y_BASE = EQ_Y_MID + EQ_TRI_H / 2;
+        const EQ_VERT = {
+            C: [50, EQ_Y_TOP],
+            P: [50 - EQ_TRI_SIDE / 2, EQ_Y_BASE],
+            F: [50 + EQ_TRI_SIDE / 2, EQ_Y_BASE],
+        };
+        const EQ_CENTROID = [
+            (EQ_VERT.C[0] + EQ_VERT.P[0] + EQ_VERT.F[0]) / 3,
+            (EQ_VERT.C[1] + EQ_VERT.P[1] + EQ_VERT.F[1]) / 3,
+        ];
+        function eqEdgePoint(aKey, bKey, t) {
+            const [ax, ay] = EQ_VERT[aKey];
+            const [bx, by] = EQ_VERT[bKey];
+            return [ax + (bx - ax) * t, ay + (by - ay) * t];
+        }
+        /* Estado vazio + três arestas + centro (quantização) */
+        const EQ_STEPS = [
+            { kind: 'idle', edge: 'IDLE' },
+            { kind: 'edge', a: 'C', b: 'F', t: 0.46, edge: 'CF' },
+            { kind: 'edge', a: 'P', b: 'F', t: 0.5, edge: 'PF' },
+            { kind: 'edge', a: 'C', b: 'P', t: 0.44, edge: 'CP' },
+            { kind: 'center', edge: 'CTR' },
+        ];
+        /* Linha 1 = fatores combinados · linha 2 = trade-off / consequência (primeiro passo só para índice / caption vazia) */
+        const EQ_DATA = [
+            { in: '', out: '' },
+            {
+                in: 'Custo + Desempenho',
+                out: 'Menor segurança (nuvem)',
+            },
+            { in: 'Privacidade + Desempenho', out: 'Custo elevado' },
+            { in: 'Custo + Privacidade', out: 'Baixo desempenho' },
+            {
+                in: 'O Ponto Perfeito',
+                out: 'Comprimir modelos potentes para rodar em hardware comum.',
+            },
+        ];
+        /* Balão: (idle oculto via CSS) / CF / PF / CP / CTR */
+        const EQ_CAPTION_LAYOUT = [
+            { left: '50%', top: '76%', right: 'auto', transform: 'translate(-50%, 0)' },
+            /* CF: espelho do CP — borda esquerda em 89% (= 100% − 11%), mesma altura que CP */
+            { left: '89%', right: 'auto', top: '42%', transform: 'translate(0, -50%)' },
+            { left: '50%', top: '87%', right: 'auto', transform: 'translate(-50%, 0)' },
+            { left: '11%', top: '42%', right: 'auto', transform: 'translate(-100%, -50%)' },
+            { left: '50%', top: '76%', right: 'auto', transform: 'translate(-50%, 0)' },
+        ];
+
+        let eqStep = 0;
+        let prevSlideIdx = 0;
+
+        /** Quebras explícitas — evita depender de white-space (Tailwind pode neutralizar pre-line em span). */
+        function eqLinesToHtml(text) {
+            if (text == null || text === '') return '';
+            return String(text)
+                .split(/\n/)
+                .map((line) =>
+                    line
+                        .replace(/&/g, '&amp;')
+                        .replace(/</g, '&lt;')
+                        .replace(/>/g, '&gt;')
+                )
+                .join('<br>');
+        }
+
+        function applyEquilibriumUI() {
+            const stage = document.getElementById('eqStage');
+            const pulseG = document.getElementById('eqPulseG');
+            const caption = document.getElementById('eqCaption');
+            const idxEl = document.getElementById('eqStepIdx');
+            if (!stage || !pulseG || !caption) return;
+            const step = EQ_STEPS[eqStep];
+            const [x, y] =
+                step.kind === 'idle' || step.kind === 'center'
+                    ? EQ_CENTROID
+                    : eqEdgePoint(step.a, step.b, step.t);
+            stage.dataset.eqStep = String(eqStep);
+            stage.dataset.eqEdge = step.edge;
+            pulseG.setAttribute('transform', `translate(${x},${y})`);
+            const d = EQ_DATA[eqStep];
+            const lineIn = caption.querySelector('.eq-caption__in');
+            const lineOut = caption.querySelector('.eq-caption__out');
+            if (lineIn) lineIn.innerHTML = eqLinesToHtml(d.in);
+            if (lineOut) lineOut.innerHTML = eqLinesToHtml(d.out);
+            const aIn = d.in.replace(/\n/g, ' ');
+            const aOut = d.out.replace(/\n/g, ' ');
+            if (step.kind === 'idle') {
+                caption.setAttribute(
+                    'aria-label',
+                    'Estado inicial: três pilares — custo, privacidade e desempenho. Use as setas para explorar cada combinação.'
+                );
+                caption.setAttribute('aria-hidden', 'true');
+            } else {
+                caption.removeAttribute('aria-hidden');
+                caption.setAttribute('aria-label', `${aIn}. ${aOut}`);
+            }
+            const lay = EQ_CAPTION_LAYOUT[eqStep];
+            caption.style.left = lay.left;
+            caption.style.right = lay.right || 'auto';
+            caption.style.top = lay.top;
+            caption.style.transform = lay.transform;
+            if (idxEl) idxEl.textContent = String(eqStep + 1);
+        }
+
+        function cycleEquilibriumStep() {
+            eqStep = (eqStep + 1) % EQ_DATA.length;
+            applyEquilibriumUI();
+        }
+
+        function cycleEquilibriumStepBack() {
+            eqStep = (eqStep - 1 + EQ_DATA.length) % EQ_DATA.length;
+            applyEquilibriumUI();
+        }
+
+        function initEquilibriumSlide() {
+            applyEquilibriumUI();
+        }
+
+        const initPoisson = () => {
+            const chartEl = document.getElementById('pChart');
+            const slider = document.getElementById('lSlider');
+            const label = document.getElementById('lLabel');
+            if (!chartEl || !slider || !label) return;
+            const ctx = chartEl.getContext('2d');
+            if (!ctx) return;
+
+            const factorial = (n) => (n <= 1 ? 1 : n * factorial(n - 1));
+            const poisson = (l, k) => (Math.pow(l, k) * Math.exp(-l)) / factorial(k);
+
+            const barPalette = [
+                'rgba(139, 92, 246, 0.9)', 'rgba(99, 102, 241, 0.9)', 'rgba(59, 130, 246, 0.9)', 'rgba(34, 211, 238, 0.88)',
+            ];
+            const barColors = Array.from({ length: 11 }, (_, i) => barPalette[i % barPalette.length]);
+
+            window.pChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: Array.from({length: 11}, (_, i) => i),
+                    datasets: [{
+                        label: 'Chance (%)',
+                        data: Array.from({length: 11}, (_, i) => poisson(3, i) * 100),
+                        backgroundColor: barColors,
+                        borderWidth: 0,
+                        borderRadius: 8,
+                        maxBarThickness: 36
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            max: 40,
+                            grid: { color: 'rgba(255,255,255,0.08)', drawBorder: false },
+                            ticks: { color: '#94a3b8', font: { size: 14, family: 'Roboto', weight: '600' } }
+                        },
+                        x: {
+                            grid: { display: false },
+                            ticks: { color: '#94a3b8', font: { size: 14, family: 'Roboto', weight: '600' } }
+                        }
+                    },
+                    plugins: { legend: { display: false } }
+                }
+            });
+
+            slider.oninput = (e) => {
+                const val = parseFloat(e.target.value);
+                label.innerText = val.toFixed(1);
+                if (!window.pChart) return;
+                window.pChart.data.datasets[0].data = Array.from({length: 11}, (_, i) => poisson(val, i) * 100);
+                window.pChart.update('none');
+            };
+        };
+
+        /** Partículas (rAF). Pausa com aba oculta — reduz carga contínua na GPU (BSOD em geral é driver/hardware, não “leak” de JS no navegador). */
+        const initParticles = () => {
+            const canvas = document.getElementById('particleCanvas');
+            if (!canvas) return;
+            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+            const ctx = canvas.getContext('2d', { alpha: true });
+            if (!ctx) return;
+
+            let particles = [];
+            const area = window.innerWidth * window.innerHeight;
+            const count = Math.min(52, Math.max(24, Math.floor(area / 52000)));
+            let rafId = null;
+
+            function syncCanvasSize() {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+                for (let i = 0; i < particles.length; i++) particles[i].init();
+            }
+
+            let resizeScheduled = false;
+            function scheduleResize() {
+                if (resizeScheduled) return;
+                resizeScheduled = true;
+                requestAnimationFrame(() => {
+                    resizeScheduled = false;
+                    syncCanvasSize();
+                });
+            }
+            window.addEventListener('resize', scheduleResize, { passive: true });
+
+            class Particle {
+                constructor() {
+                    this.init();
+                }
+                init() {
+                    this.x = Math.random() * canvas.width;
+                    this.y = Math.random() * canvas.height;
+                    this.size = Math.random() * 7 + 1.2;
+                    this.speedX = (Math.random() - 0.5) * 0.4;
+                    this.speedY = (Math.random() - 0.5) * 0.4;
+                    this.alpha = Math.random() * 0.5 + 0.1;
+                    this.rgb = Math.random() > 0.45 ? '167, 139, 250' : '34, 211, 238';
+                }
+                update() {
+                    this.x += this.speedX;
+                    this.y += this.speedY;
+                    if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) this.init();
+                }
+                draw() {
+                    ctx.fillStyle = `rgba(${this.rgb}, ${this.alpha})`;
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            for (let i = 0; i < count; i++) particles.push(new Particle());
+
+            function tick() {
+                rafId = null;
+                if (document.hidden) return;
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                for (let i = 0; i < particles.length; i++) {
+                    particles[i].update();
+                    particles[i].draw();
+                }
+                rafId = requestAnimationFrame(tick);
+            }
+
+            function startLoop() {
+                if (rafId != null) return;
+                rafId = requestAnimationFrame(tick);
+            }
+
+            function stopLoop() {
+                if (rafId != null) {
+                    cancelAnimationFrame(rafId);
+                    rafId = null;
+                }
+            }
+
+            document.addEventListener(
+                'visibilitychange',
+                () => {
+                    if (document.hidden) stopLoop();
+                    else startLoop();
+                },
+                { passive: true }
+            );
+
+            startLoop();
+        };
+
+        window.onload = () => {
+            try {
+                initPoisson();
+            } catch (e) {
+                console.warn('Gráfico Poisson:', e);
+            }
+            try {
+                initParticles();
+            } catch (e) {
+                console.warn('Partículas:', e);
+            }
+            initEquilibriumSlide();
+            initStatAgentSlide();
+            update();
+            let s12ResizeTimer = null;
+            window.addEventListener(
+                'resize',
+                () => {
+                    clearTimeout(s12ResizeTimer);
+                    s12ResizeTimer = window.setTimeout(() => {
+                        if (currentIdx === 17) fitS12AssemblyFont();
+                    }, 120);
+                },
+                { passive: true }
+            );
+        };
+    </script>
+</body>
+</html>
